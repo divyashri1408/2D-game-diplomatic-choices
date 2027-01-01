@@ -40,6 +40,7 @@
   const priceOre = document.getElementById("priceOre");
   const priceSilk = document.getElementById("priceSilk");
   const eventLog = document.getElementById("eventLog");
+  const actionCostReadout = document.getElementById("actionCostReadout");
   const forecastText = document.getElementById("forecastText");
   const pointerReadout = document.getElementById("pointerReadout");
   const cycleFill = document.getElementById("cycleFill");
@@ -197,6 +198,7 @@
   let lastTime = 0;
   let elapsed = 0;
   let mode = "title"; // "title" | "playing" | "ended"
+  const heldKeys = new Set();
 
   const state = {
     cycle: 1,
@@ -210,6 +212,7 @@
     cycleSharedIntel: false,
     tutorialStep: 0,
     hazardsActive: false,
+    lastAction: null,
     factions: [],
     convoys: [],
     popups: [],
@@ -586,6 +589,65 @@
     } else {
       forecastText.textContent = "Scout factions to reveal trends.";
     }
+
+    // Record available units and cost of the currently focused action
+    const fav = f.favorite;
+    const availUnits = state.tutorialStep === 1 ? state.intel : state.goods[fav];
+    const costLabel = state.tutorialStep === 1 ? "1 INTEL" : `1 ${fav.toUpperCase()}`;
+    if (actionCostReadout) {
+      actionCostReadout.textContent = `AVAIL: ${availUnits} | COST: ${costLabel}`;
+    }
+  }
+
+  // Single shared action dispatcher used by both keyboard and pointer inputs
+  const KEY_BINDINGS = {
+    "1": "select_0",
+    "2": "select_1",
+    "3": "select_2",
+    "g": "trade_goods",
+    "i": "share_intel",
+    "b": "buy_intel",
+    "n": "next_cycle",
+    "r": "retry"
+  };
+
+  function dispatchAction(actionId, source) {
+    if (actionId === "retry") {
+      state.lastAction = { id: actionId, source, unitsAvailable: state.credits, cost: "RESET" };
+      startGame();
+      return;
+    }
+    if (mode !== "playing") return;
+
+    const f = state.factions[state.selectedFaction];
+    if (actionId === "select_0" || actionId === "select_1" || actionId === "select_2") {
+      const id = Number(actionId.split("_")[1]);
+      state.selectedFaction = id;
+      state.factions[id].pulse = 0.85;
+      state.lastAction = { id: actionId, source, unitsAvailable: state.goods[state.factions[id].favorite], cost: "0" };
+      if (id === 0) advanceTutorial(0);
+      syncUI();
+      return;
+    }
+    if (actionId === "trade_goods") {
+      state.lastAction = { id: actionId, source, unitsAvailable: state.goods[f.favorite], cost: `1 ${f.favorite.toUpperCase()}` };
+      tradeGood(f.favorite, "sell");
+      return;
+    }
+    if (actionId === "share_intel") {
+      state.lastAction = { id: actionId, source, unitsAvailable: state.intel, cost: "1 INTEL" };
+      shareIntel();
+      return;
+    }
+    if (actionId === "buy_intel") {
+      state.lastAction = { id: actionId, source, unitsAvailable: state.credits, cost: "45 CR" };
+      buyIntel();
+      return;
+    }
+    if (actionId === "next_cycle") {
+      state.lastAction = { id: actionId, source, unitsAvailable: MAX_CYCLES - state.cycle, cost: "1 CYCLE" };
+      advanceCycle();
+    }
   }
 
   // Pointer mapping through boundingClientRect -> logical 960x540 space
@@ -606,35 +668,46 @@
     for (const obj of interactiveObjects) {
       if (!hitTestObject(obj, p.x, p.y)) continue;
       if (obj.kind === "faction") {
-        state.selectedFaction = obj.factionId;
-        state.factions[obj.factionId].pulse = 0.85;
-        if (obj.factionId === 0) advanceTutorial(0);
-        syncUI();
+        dispatchAction(`select_${obj.factionId}`, "pointer");
         break;
       }
       if (obj.id === "dispatch_goods") {
-        const f = state.factions[state.selectedFaction];
-        tradeGood(f.favorite, "sell");
+        dispatchAction("trade_goods", "pointer");
         break;
       }
       if (obj.id === "dispatch_intel") {
-        shareIntel();
+        dispatchAction("share_intel", "pointer");
         break;
       }
     }
   });
 
+  window.addEventListener("keydown", (e) => {
+    const key = e.key.toLowerCase();
+    const actionId = KEY_BINDINGS[key];
+    if (!actionId) return;
+    if (e.repeat || heldKeys.has(key)) return;
+    heldKeys.add(key);
+    dispatchAction(actionId, "keyboard");
+  });
+
+  window.addEventListener("keyup", (e) => {
+    heldKeys.delete(e.key.toLowerCase());
+  });
+
+  window.addEventListener("blur", () => {
+    heldKeys.clear();
+  });
+
   startBtn.addEventListener("click", startGame);
-  retryBtn.addEventListener("click", startGame);
-  nextCycleBtn.addEventListener("click", advanceCycle);
-  buyIntelBtn.addEventListener("click", buyIntel);
-  shareIntelBtn.addEventListener("click", shareIntel);
+  retryBtn.addEventListener("click", () => dispatchAction("retry", "pointer"));
+  nextCycleBtn.addEventListener("click", () => dispatchAction("next_cycle", "pointer"));
+  buyIntelBtn.addEventListener("click", () => dispatchAction("buy_intel", "pointer"));
+  shareIntelBtn.addEventListener("click", () => dispatchAction("share_intel", "pointer"));
 
   tabs.forEach((tab) => {
     tab.addEventListener("click", () => {
-      state.selectedFaction = Number(tab.dataset.faction);
-      if (state.selectedFaction === 0) advanceTutorial(0);
-      syncUI();
+      dispatchAction(`select_${Number(tab.dataset.faction)}`, "pointer");
     });
   });
 
@@ -945,6 +1018,12 @@
     render();
     requestAnimationFrame(loop);
   }
+
+  window.G0625_getInputState = () => ({
+    heldKeys: Array.from(heldKeys),
+    lastAction: state.lastAction,
+    bindings: { ...KEY_BINDINGS }
+  });
 
   window.G0625_getObjects = () =>
     interactiveObjects.map((o) => ({
