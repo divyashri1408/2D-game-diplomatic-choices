@@ -44,6 +44,12 @@
   const forecastText = document.getElementById("forecastText");
   const pointerReadout = document.getElementById("pointerReadout");
   const cycleFill = document.getElementById("cycleFill");
+  const level1Hud = document.getElementById("level1Hud");
+  const lvl1Badge = document.getElementById("lvl1Badge");
+  const lvl1Time = document.getElementById("lvl1Time");
+  const lvl1Progress = document.getElementById("lvl1Progress");
+  const lvl1Fill = document.getElementById("lvl1Fill");
+  const lvl1Score = document.getElementById("lvl1Score");
 
   // Constants
   const MAX_CYCLES = 12;
@@ -212,6 +218,9 @@
     cycleSharedIntel: false,
     tutorialStep: 0,
     hazardsActive: false,
+    runElapsed: 0,
+    frozenTime: null,
+    frozenScore: null,
     lastAction: null,
     pendingTx: null,
     factions: [],
@@ -393,8 +402,53 @@
     return false;
   }
 
+  function formatTime(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    const m = Math.floor(s / 60);
+    return `${String(m).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  }
+
+  function computeScore() {
+    const avgTrust = state.factions.length
+      ? state.factions.reduce((a, b) => a + b.trust, 0) / state.factions.length
+      : 0;
+    return Math.round(state.credits + state.tradesCompleted * 25 + avgTrust * 2);
+  }
+
+  function updateLevel1Hud() {
+    if (!level1Hud) return;
+    if (mode === "title") {
+      level1Hud.classList.add("hidden");
+      return;
+    }
+    level1Hud.classList.remove("hidden");
+
+    const isDone = mode === "ended";
+    const shownTime = isDone && state.frozenTime !== null ? state.frozenTime : state.runElapsed;
+    const shownScore = isDone && state.frozenScore !== null ? state.frozenScore : computeScore();
+
+    lvl1Time.textContent = formatTime(shownTime);
+    lvl1Score.textContent = shownScore;
+
+    if (isDone) {
+      lvl1Badge.textContent = "LVL 1 • COMPLETE";
+      lvl1Progress.textContent = `${state.credits} / ${GOAL_CREDITS} CR`;
+      lvl1Fill.style.width = `${Math.min(100, (state.credits / GOAL_CREDITS) * 100)}%`;
+    } else if (state.tutorialStep < 3) {
+      lvl1Badge.textContent = "LVL 1 • TUTORIAL";
+      lvl1Progress.textContent = `${state.tutorialStep} / 3`;
+      lvl1Fill.style.width = `${(state.tutorialStep / 3) * 100}%`;
+    } else {
+      lvl1Badge.textContent = "LVL 1 • OPEN";
+      lvl1Progress.textContent = `${state.credits} / ${GOAL_CREDITS} CR`;
+      lvl1Fill.style.width = `${Math.min(100, (state.credits / GOAL_CREDITS) * 100)}%`;
+    }
+  }
+
   function endGame(title, subtitle) {
     mode = "ended";
+    state.frozenTime = state.runElapsed;
+    state.frozenScore = computeScore();
     tradePanel.classList.add("hidden");
     overlay.classList.remove("hidden");
     overlayTitle.textContent = title;
@@ -402,19 +456,21 @@
     overlayStats.classList.remove("hidden");
     overlayStats.innerHTML = `
       <div class="stat-card"><span class="label">CREDITS</span><span class="value gold">${state.credits}</span></div>
-      <div class="stat-card"><span class="label">TRADES</span><span class="value">${state.tradesCompleted}</span></div>
-      <div class="stat-card"><span class="label">AVG TRUST</span><span class="value">${Math.round(
-        state.factions.reduce((a, b) => a + b.trust, 0) / state.factions.length
-      )}</span></div>
+      <div class="stat-card"><span class="label">SCORE</span><span class="value">${state.frozenScore}</span></div>
+      <div class="stat-card"><span class="label">TIME</span><span class="value">${formatTime(state.frozenTime)}</span></div>
     `;
     startBtn.textContent = "Play Again";
     syncObjectStates();
+    updateLevel1Hud();
   }
 
   function startGame() {
     mode = "playing";
     state.cycle = 1;
     state.cycleTimer = 0;
+    state.runElapsed = 0;
+    state.frozenTime = null;
+    state.frozenScore = null;
     state.credits = 300;
     state.goods = { grain: 8, ore: 5, silk: 3 };
     state.intel = 2;
@@ -1003,7 +1059,11 @@
 
   function update(dt) {
     elapsed += dt;
+    if (mode === "playing") {
+      state.runElapsed += dt;
+    }
     processPendingTransaction();
+    updateLevel1Hud();
 
     if (mode === "playing" && state.tutorialStep >= 3) {
       state.cycleTimer += dt;

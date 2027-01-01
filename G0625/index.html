@@ -48,6 +48,23 @@
       <div id="stage">
         <canvas id="gameCanvas" width="960" height="540" aria-label="Meridian Exchange 960 by 540 Strategy Playfield"></canvas>
 
+        <!-- Compact Level 1 HUD (freezes on completion) -->
+        <div id="level1Hud" class="lvl1-hud hidden">
+          <div class="lvl1-row">
+            <span id="lvl1Badge" class="lvl1-badge">LVL 1 • TUTORIAL</span>
+            <span id="lvl1Time" class="lvl1-metric">00:00</span>
+          </div>
+          <div class="lvl1-row">
+            <span class="lvl1-label">PROGRESS</span>
+            <span id="lvl1Progress" class="lvl1-metric">0 / 3</span>
+          </div>
+          <div class="lvl1-bar"><div id="lvl1Fill"></div></div>
+          <div class="lvl1-row">
+            <span class="lvl1-label">SCORE</span>
+            <span id="lvl1Score" class="lvl1-metric gold">300</span>
+          </div>
+        </div>
+
         <!-- Trade & Intel panel docked cleanly on the right of the stage -->
         <aside id="tradePanel" class="panel hidden">
           <div class="faction-tabs">
