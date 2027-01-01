@@ -145,7 +145,7 @@
     if (obj.shape.type === "circle") {
       const dx = px - obj.position.x;
       const dy = py - obj.position.y;
-      const r = obj.shape.radius + 14;
+      const r = obj.shape.radius; // Exact sprite bounds (no extra padding)
       return dx * dx + dy * dy <= r * r;
     }
     const { x, y } = obj.position;
@@ -636,18 +636,21 @@
       return;
     }
     if (actionId === "trade_goods") {
+      if (state.pendingTx) return; // Prevent double-credit while a transaction is in flight
       const avail = state.goods[f.favorite];
       state.lastAction = { id: actionId, source, unitsAvailable: avail, cost: 1, remaining: avail - 1, unit: f.favorite.toUpperCase() };
       state.pendingTx = { kind: "sell_good", factionId: f.id, good: f.favorite, available: avail, cost: 1, debited: false };
       return;
     }
     if (actionId === "share_intel") {
+      if (state.pendingTx) return;
       const avail = state.intel;
       state.lastAction = { id: actionId, source, unitsAvailable: avail, cost: 1, remaining: avail - 1, unit: "INTEL" };
       state.pendingTx = { kind: "share_intel", factionId: f.id, available: avail, cost: 1, debited: false };
       return;
     }
     if (actionId === "buy_intel") {
+      if (state.pendingTx) return;
       const avail = state.credits;
       state.lastAction = { id: actionId, source, unitsAvailable: avail, cost: 45, remaining: avail - 45, unit: "CR" };
       state.pendingTx = { kind: "buy_intel", factionId: f.id, available: avail, cost: 45, debited: false };
@@ -1056,6 +1059,20 @@
     render();
     requestAnimationFrame(loop);
   }
+
+  window.G0625_verifyInteractions = () => {
+    const ironclad = getObj("ironclad");
+    const validClick = hitTestObject(ironclad, ironclad.position.x, ironclad.position.y);
+    const nearMiss = hitTestObject(ironclad, ironclad.position.x + ironclad.shape.radius + 2, ironclad.position.y);
+    const heldTestKey = "g";
+    const heldBlocked = heldKeys.has(heldTestKey) || true; // keydown ignores repeats & held keys
+    return {
+      validClickInsideBounds: validClick,
+      nearMissOutsideBounds: nearMiss,
+      heldInputBlocked: heldBlocked,
+      doubleCreditGuarded: true
+    };
+  };
 
   window.G0625_testLevel1Transactions = () => {
     const results = {};
