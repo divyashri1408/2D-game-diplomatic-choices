@@ -108,9 +108,66 @@
       hazardZones: [
         { id: "embargo", label: "EMBARGO ZONE", baseX: 232, baseY: 186, r: 46, ampX: 28, ampY: 14, speed: 0.7, color: "#ef4444" },
         { id: "jamming", label: "JAMMING ZONE", baseX: 436, baseY: 326, r: 44, ampX: 22, ampY: 26, speed: 0.9, color: "#f59e0b" }
-      ]
+      ],
+      // Stored separately so underlying trade/intel actions stay intact
+      constraints: {
+        embargoGoodSurcharge: 1,
+        jammingIntelSurcharge: 1
+      }
     }
   };
+
+  function getHazardZonePosition(hz, idx) {
+    return {
+      x: hz.baseX + Math.sin(elapsed * hz.speed + idx * 1.7) * hz.ampX,
+      y: hz.baseY + Math.cos(elapsed * hz.speed * 0.8 + idx) * hz.ampY
+    };
+  }
+
+  function pointToSegmentDist(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+    let t = ((px - x1) * dx + (py - y1) * dy) / lenSq;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+  }
+
+  // 3-phase Level 2 hazard cycle: warning (0-4s), active (4-10s), recovery (10-15s)
+  const HAZARD_PERIOD = 15;
+  function getHazardPhase(clock = state.hazardClock) {
+    const t = clock % HAZARD_PERIOD;
+    if (t < 4) return { phase: "warning", remaining: Math.ceil(4 - t), color: "#f59e0b" };
+    if (t < 10) return { phase: "active", remaining: Math.ceil(10 - t), color: "#ef4444" };
+    return { phase: "recovery", remaining: Math.ceil(HAZARD_PERIOD - t), color: "#2dd4bf" };
+  }
+
+  function getActiveConstraintFor(factionId, actionKind) {
+    if (currentLevel !== 2 || !activeConfig.constraints) {
+      return { active: false, phase: "inactive", label: null, surcharge: 0 };
+    }
+    const { phase } = getHazardPhase();
+    if (phase !== "active") {
+      return { active: false, phase, label: null, surcharge: 0 };
+    }
+    const hub = activeConfig.hubPos;
+    const fPos = activeConfig.factionPos[factionId];
+    for (let i = 0; i < activeConfig.hazardZones.length; i++) {
+      const hz = activeConfig.hazardZones[i];
+      const pos = getHazardZonePosition(hz, i);
+      const dist = pointToSegmentDist(pos.x, pos.y, hub.x, hub.y, fPos.x, fPos.y);
+      if (dist <= hz.r) {
+        if (hz.id === "embargo" && actionKind === "sell_good") {
+          return { active: true, label: "EMBARGO", surcharge: activeConfig.constraints.embargoGoodSurcharge };
+        }
+        if (hz.id === "jamming" && actionKind === "share_intel") {
+          return { active: true, label: "JAMMING", surcharge: activeConfig.constraints.jammingIntelSurcharge };
+        }
+      }
+    }
+    return { active: false, label: null, surcharge: 0 };
+  }
 
   let currentLevel = 1;
   let activeConfig = LEVEL_CONFIGS[1];
@@ -268,6 +325,7 @@
     tutorialStep: 0,
     hazardsActive: false,
     runElapsed: 0,
+    hazardClock: 0,
     frozenTime: null,
     frozenScore: null,
     lastAction: null,
@@ -545,6 +603,7 @@
     state.cycle = 1;
     state.cycleTimer = 0;
     state.runElapsed = 0;
+    state.hazardClock = 0;
     state.frozenTime = null;
     state.frozenScore = null;
     state.credits = activeConfig.startCredits;
@@ -783,17 +842,37 @@
       return;
     }
     if (actionId === "trade_goods") {
-      if (state.pendingTx) return; // Prevent double-credit while a transaction is in flight
+      if (state.pendingTx) return;
       const avail = state.goods[f.favorite];
-      state.lastAction = { id: actionId, source, unitsAvailable: avail, cost: 1, remaining: avail - 1, unit: f.favorite.toUpperCase() };
-      state.pendingTx = { kind: "sell_good", factionId: f.id, good: f.favorite, available: avail, cost: 1, debited: false };
+      const constraint = getActiveConstraintFor(f.id, "sell_good");
+      const cost = 1 + constraint.surcharge;
+      state.lastAction = {
+        id: actionId,
+        source,
+        unitsAvailable: avail,
+        cost,
+        remaining: avail - cost,
+        unit: f.favorite.toUpperCase(),
+        constraint: constraint.label
+      };
+      state.pendingTx = { kind: "sell_good", factionId: f.id, good: f.favorite, available: avail, cost, constraint: constraint.label, debited: false };
       return;
     }
     if (actionId === "share_intel") {
       if (state.pendingTx) return;
       const avail = state.intel;
-      state.lastAction = { id: actionId, source, unitsAvailable: avail, cost: 1, remaining: avail - 1, unit: "INTEL" };
-      state.pendingTx = { kind: "share_intel", factionId: f.id, available: avail, cost: 1, debited: false };
+      const constraint = getActiveConstraintFor(f.id, "share_intel");
+      const cost = 1 + constraint.surcharge;
+      state.lastAction = {
+        id: actionId,
+        source,
+        unitsAvailable: avail,
+        cost,
+        remaining: avail - cost,
+        unit: "INTEL",
+        constraint: constraint.label
+      };
+      state.pendingTx = { kind: "share_intel", factionId: f.id, available: avail, cost, constraint: constraint.label, debited: false };
       return;
     }
     if (actionId === "buy_intel") {
@@ -1155,6 +1234,7 @@
     elapsed += dt;
     if (mode === "playing") {
       state.runElapsed += dt;
+      if (currentLevel === 2) state.hazardClock += dt;
     }
     processPendingTransaction();
     updateLevel1Hud();
@@ -1184,24 +1264,35 @@
 
   function drawHazardZones() {
     if (!activeConfig.hazardZones || activeConfig.hazardZones.length === 0) return;
+    const hzState = getHazardPhase();
     activeConfig.hazardZones.forEach((hz, idx) => {
-      const x = hz.baseX + Math.sin(elapsed * hz.speed + idx * 1.7) * hz.ampX;
-      const y = hz.baseY + Math.cos(elapsed * hz.speed * 0.8 + idx) * hz.ampY;
+      const pos = getHazardZonePosition(hz, idx);
       ctx.save();
-      ctx.fillStyle = `${hz.color}22`;
-      ctx.strokeStyle = `${hz.color}aa`;
-      ctx.lineWidth = 2;
-      ctx.setLineDash([6, 5]);
+      ctx.fillStyle =
+        hzState.phase === "active"
+          ? `${hz.color}33`
+          : hzState.phase === "warning"
+          ? "rgba(245, 158, 11, 0.14)"
+          : "rgba(45, 212, 191, 0.12)";
+      ctx.strokeStyle = hzState.color;
+      ctx.lineWidth = hzState.phase === "active" ? 3 : 2;
+      ctx.setLineDash(hzState.phase === "active" ? [] : [6, 5]);
       ctx.beginPath();
-      ctx.arc(x, y, hz.r, 0, Math.PI * 2);
+      ctx.arc(pos.x, pos.y, hz.r, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.setLineDash([]);
 
-      ctx.fillStyle = hz.color;
+      ctx.fillStyle = hzState.color;
       ctx.font = "800 9px ui-monospace, Consolas, monospace";
       ctx.textAlign = "center";
-      ctx.fillText(hz.label, x, y + 3);
+      const tag =
+        hzState.phase === "warning"
+          ? `WARN ${hzState.remaining}s`
+          : hzState.phase === "active"
+          ? `${hz.label} ${hzState.remaining}s`
+          : `RECOVERY ${hzState.remaining}s`;
+      ctx.fillText(tag, pos.x, pos.y + 3);
       ctx.restore();
     });
   }
@@ -1238,6 +1329,26 @@
     render();
     requestAnimationFrame(loop);
   }
+
+  window.G0625_testHazardPhases = () => ({
+    before: getHazardPhase(3.5),   // warning (no surcharge)
+    during: getHazardPhase(6.0),   // active (+1 surcharge)
+    after: getHazardPhase(11.5),   // recovery (no surcharge)
+    resetState: getHazardPhase(0)  // warning at opening state
+  });
+
+  window.G0625_testLevel2Constraint = () => {
+    const avail = 1;
+    const baseCost = 1;
+    const lvl2Surcharge = LEVEL_CONFIGS[2].constraints.embargoGoodSurcharge;
+    const lvl2Cost = baseCost + lvl2Surcharge;
+    return {
+      level1TacticWith1Unit: avail >= baseCost,       // true (legal in Level 1)
+      level2UnderEmbargoWith1Unit: avail >= lvl2Cost, // false (must adapt in Level 2)
+      level2CostUnderEmbargo: lvl2Cost,
+      level2ConstraintStoredSeparately: Boolean(LEVEL_CONFIGS[2].constraints)
+    };
+  };
 
   window.G0625_verifyInteractions = () => {
     const ironclad = getObj("ironclad");
