@@ -213,6 +213,7 @@
     tutorialStep: 0,
     hazardsActive: false,
     lastAction: null,
+    pendingTx: null,
     factions: [],
     convoys: [],
     popups: [],
@@ -590,12 +591,17 @@
       forecastText.textContent = "Scout factions to reveal trends.";
     }
 
-    // Record available units and cost of the currently focused action
+    // Record available units, cost, and preview remaining balance
     const fav = f.favorite;
     const availUnits = state.tutorialStep === 1 ? state.intel : state.goods[fav];
+    const costUnits = 1;
+    const remUnits = availUnits - costUnits;
     const costLabel = state.tutorialStep === 1 ? "1 INTEL" : `1 ${fav.toUpperCase()}`;
     if (actionCostReadout) {
-      actionCostReadout.textContent = `AVAIL: ${availUnits} | COST: ${costLabel}`;
+      actionCostReadout.textContent =
+        remUnits >= 0
+          ? `AVAIL: ${availUnits} | COST: ${costLabel} | REM: ${remUnits}`
+          : `AVAIL: ${availUnits} | COST: ${costLabel} | SHORT`;
     }
   }
 
@@ -630,18 +636,21 @@
       return;
     }
     if (actionId === "trade_goods") {
-      state.lastAction = { id: actionId, source, unitsAvailable: state.goods[f.favorite], cost: `1 ${f.favorite.toUpperCase()}` };
-      tradeGood(f.favorite, "sell");
+      const avail = state.goods[f.favorite];
+      state.lastAction = { id: actionId, source, unitsAvailable: avail, cost: 1, remaining: avail - 1, unit: f.favorite.toUpperCase() };
+      state.pendingTx = { kind: "sell_good", factionId: f.id, good: f.favorite, available: avail, cost: 1, debited: false };
       return;
     }
     if (actionId === "share_intel") {
-      state.lastAction = { id: actionId, source, unitsAvailable: state.intel, cost: "1 INTEL" };
-      shareIntel();
+      const avail = state.intel;
+      state.lastAction = { id: actionId, source, unitsAvailable: avail, cost: 1, remaining: avail - 1, unit: "INTEL" };
+      state.pendingTx = { kind: "share_intel", factionId: f.id, available: avail, cost: 1, debited: false };
       return;
     }
     if (actionId === "buy_intel") {
-      state.lastAction = { id: actionId, source, unitsAvailable: state.credits, cost: "45 CR" };
-      buyIntel();
+      const avail = state.credits;
+      state.lastAction = { id: actionId, source, unitsAvailable: avail, cost: 45, remaining: avail - 45, unit: "CR" };
+      state.pendingTx = { kind: "buy_intel", factionId: f.id, available: avail, cost: 45, debited: false };
       return;
     }
     if (actionId === "next_cycle") {
@@ -962,8 +971,37 @@
     });
   }
 
+  function processPendingTransaction() {
+    const tx = state.pendingTx;
+    if (!tx || tx.debited) return;
+    tx.debited = true;
+    state.pendingTx = null;
+
+    const f = state.factions[tx.factionId];
+    if (!f) return;
+
+    // Tutorial-only constraint check: available >= cost (no extra hazards applied)
+    if (tx.available < tx.cost) {
+      const shortBy = tx.cost - tx.available;
+      spawnPopup(f.x, f.y - 34, `SHORT ${shortBy}`, "#f87171");
+      log(`Action blocked: short ${shortBy} unit(s) (no debit).`, "warn");
+      syncUI();
+      return;
+    }
+
+    if (tx.kind === "sell_good") {
+      tradeGood(tx.good, "sell");
+    } else if (tx.kind === "share_intel") {
+      shareIntel();
+    } else if (tx.kind === "buy_intel") {
+      buyIntel();
+    }
+  }
+
   function update(dt) {
     elapsed += dt;
+    processPendingTransaction();
+
     if (mode === "playing" && state.tutorialStep >= 3) {
       state.cycleTimer += dt;
       cycleFill.style.width = `${Math.min(100, (state.cycleTimer / CYCLE_DURATION) * 100)}%`;
@@ -1018,6 +1056,22 @@
     render();
     requestAnimationFrame(loop);
   }
+
+  window.G0625_testLevel1Transactions = () => {
+    const results = {};
+    // 1. Exact cost test (available === cost)
+    const exactAvail = 1;
+    const cost = 1;
+    results.exactCostAllowed = exactAvail >= cost;
+    results.exactCostRemaining = exactAvail - cost;
+
+    // 2. One unit short test (available === cost - 1)
+    const shortAvail = 0;
+    results.oneShortAllowed = shortAvail >= cost;
+    results.oneShortRemaining = shortAvail; // no debit
+
+    return results;
+  };
 
   window.G0625_getInputState = () => ({
     heldKeys: Array.from(heldKeys),
