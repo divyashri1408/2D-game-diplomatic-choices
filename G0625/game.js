@@ -1,7 +1,6 @@
 (() => {
   "use strict";
 
-  // Fixed logical playfield dimensions
   const LOGICAL_W = 960;
   const LOGICAL_H = 540;
 
@@ -23,6 +22,7 @@
   const oreVal = document.getElementById("oreVal");
   const silkVal = document.getElementById("silkVal");
   const intelVal = document.getElementById("intelVal");
+  const hazardStatus = document.getElementById("hazardStatus");
   const goalFill = document.getElementById("goalFill");
   const nextCycleBtn = document.getElementById("nextCycleBtn");
 
@@ -34,6 +34,7 @@
   const intelText = document.getElementById("intelText");
   const buyIntelBtn = document.getElementById("buyIntelBtn");
   const shareIntelBtn = document.getElementById("shareIntelBtn");
+  const sellOreBtn = document.querySelector('.btn-mini.sell[data-good="ore"]');
 
   const priceGrain = document.getElementById("priceGrain");
   const priceOre = document.getElementById("priceOre");
@@ -51,13 +52,20 @@
   const GOODS = ["grain", "ore", "silk"];
   const BASE_PRICES = { grain: 20, ore: 38, silk: 62 };
 
-  // Logical map layout (left 66% of the 960x540 playfield; right 31% reserved for trade panel)
-  const HUB_POS = { x: 325, y: 272 };
+  // Logical map layout (left 66% of the 960x540 playfield)
+  const HUB_POS = { x: 325, y: 274 };
+
+  // Low-contrast background island silhouettes (purely scenic)
+  const ISLANDS = [
+    { x: 115, y: 120, rx: 92, ry: 52 },
+    { x: 138, y: 418, rx: 105, ry: 56 },
+    { x: 522, y: 348, rx: 95, ry: 58 },
+    { x: 332, y: 276, rx: 68, ry: 44 }
+  ];
 
   let lastTime = 0;
   let elapsed = 0;
   let mode = "title"; // "title" | "playing" | "ended"
-  let pointerLogical = { x: null, y: null };
 
   const state = {
     cycle: 1,
@@ -67,6 +75,13 @@
     intel: 2,
     selectedFaction: 0,
     tradesCompleted: 0,
+    // Structured tutorial challenge:
+    // 0: Click Ironclad node to open diplomatic channel (first hint)
+    // 1: Share Intel with Ironclad
+    // 2: Sell Ore to Ironclad
+    // 3: Complete — hazards become active
+    tutorialStep: 0,
+    hazardsActive: false,
     factions: [],
     convoys: [],
     popups: [],
@@ -81,11 +96,11 @@
         name: "Ironclad Syndicate",
         short: "Ironclad",
         desc: "Industrial guild • Values Ore",
-        color: "#f08c4b",
+        color: "#ff9b54",
         favorite: "ore",
         trust: 40,
         intelKnown: false,
-        prices: { grain: 20, ore: 44, silk: 60 },
+        prices: { grain: 20, ore: 46, silk: 60 },
         secret: "",
         x: 155,
         y: 132,
@@ -96,14 +111,14 @@
         name: "Aurelia Republic",
         short: "Aurelia",
         desc: "Agrarian league • Values Grain",
-        color: "#69d88f",
+        color: "#4ade80",
         favorite: "grain",
         trust: 40,
         intelKnown: false,
-        prices: { grain: 24, ore: 35, silk: 58 },
+        prices: { grain: 26, ore: 35, silk: 58 },
         secret: "",
         x: 148,
-        y: 410,
+        y: 412,
         pulse: 0
       },
       {
@@ -115,10 +130,10 @@
         favorite: "silk",
         trust: 40,
         intelKnown: false,
-        prices: { grain: 19, ore: 37, silk: 72 },
+        prices: { grain: 19, ore: 37, silk: 74 },
         secret: "",
         x: 520,
-        y: 345,
+        y: 346,
         pulse: 0
       }
     ];
@@ -126,18 +141,17 @@
 
   function initStars() {
     state.stars = [];
-    for (let i = 0; i < 56; i++) {
+    for (let i = 0; i < 42; i++) {
       state.stars.push({
         x: Math.random() * LOGICAL_W,
         y: Math.random() * LOGICAL_H,
-        r: Math.random() * 1.3 + 0.4,
-        a: Math.random() * 0.42 + 0.14,
-        speed: Math.random() * 1.4 + 0.5
+        r: Math.random() * 1.2 + 0.4,
+        a: Math.random() * 0.25 + 0.08,
+        speed: Math.random() * 1.2 + 0.4
       });
     }
   }
 
-  // Keep crisp DPR backing store for the 960x540 logical canvas
   function setupCanvas() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.round(LOGICAL_W * dpr);
@@ -145,7 +159,6 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  // Map viewport pointer coordinates into logical 960x540 canvas space
   function toLogicalCoords(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return { x: 0, y: 0 };
@@ -198,7 +211,7 @@
   }
 
   function spawnPopup(x, y, text, color) {
-    state.popups.push({ x, y, text, color, life: 1.1, maxLife: 1.1 });
+    state.popups.push({ x, y, text, color, life: 1.15, maxLife: 1.15 });
   }
 
   function spawnConvoy(faction, outbound, color) {
@@ -211,6 +224,20 @@
       duration: 0.85,
       color
     });
+  }
+
+  function advanceTutorial(completedStep) {
+    if (state.tutorialStep !== completedStep) return;
+    state.tutorialStep += 1;
+    if (state.tutorialStep === 1) {
+      log("Envoy reached. Next: click Share Intel to build Trust.", "info");
+    } else if (state.tutorialStep === 2) {
+      log("Trust gained! Next: click Sell Ore for profit.", "good");
+    } else if (state.tutorialStep === 3) {
+      state.hazardsActive = true;
+      log("Tutorial complete! Full diplomacy open. Hazards now active.", "warn");
+    }
+    syncUI();
   }
 
   function checkEndCondition() {
@@ -256,6 +283,8 @@
     state.intel = 2;
     state.selectedFaction = 0;
     state.tradesCompleted = 0;
+    state.tutorialStep = 0;
+    state.hazardsActive = false;
     state.factions = createFactions();
     state.convoys = [];
     state.popups = [];
@@ -267,7 +296,7 @@
     overlayStats.classList.add("hidden");
     tradePanel.classList.remove("hidden");
 
-    log("Guild Charter active. Trade goods & intel.", "info");
+    log("Tutorial: Click the Ironclad envoy to begin diplomacy.", "info");
     syncUI();
   }
 
@@ -278,7 +307,15 @@
     if (checkEndCondition()) return;
     if (state.cycle % 2 === 1) state.intel += 1;
     applyMarketCycle();
-    log("Market prices shifted for the new cycle.", "warn");
+
+    // Hazards remain inactive during the tutorial
+    if (state.hazardsActive && Math.random() < 0.35) {
+      const target = state.factions[Math.floor(Math.random() * state.factions.length)];
+      target.prices[target.favorite] = Math.round(target.prices[target.favorite] * 1.2);
+      log(`Hazard: Trade disruption raised ${target.favorite.toUpperCase()} at ${target.short}.`, "warn");
+    } else {
+      log("Market prices shifted for the new cycle.", "warn");
+    }
     syncUI();
   }
 
@@ -300,7 +337,7 @@
       state.tradesCompleted += 1;
       f.trust = Math.min(100, f.trust + 2);
       f.pulse = 1;
-      spawnConvoy(f, false, good === "grain" ? "#69d88f" : good === "ore" ? "#f08c4b" : "#c084fc");
+      spawnConvoy(f, false, good === "grain" ? "#4ade80" : good === "ore" ? "#ff9b54" : "#c084fc");
       spawnPopup(f.x, f.y - 34, `+1 ${good.toUpperCase()}`, "#bae6fd");
       log(`Bought 1 ${good.toUpperCase()} from ${f.short} (-${buyPrice} CR).`, "info");
     } else {
@@ -317,6 +354,7 @@
       spawnConvoy(f, true, "#f6c453");
       spawnPopup(f.x, f.y - 34, `+${sellPrice} CR`, "#f6c453");
       log(`Sold 1 ${good.toUpperCase()} to ${f.short} (+${sellPrice} CR).`, "good");
+      if (good === "ore" && f.id === 0) advanceTutorial(2);
     }
 
     checkEndCondition();
@@ -355,6 +393,7 @@
     spawnConvoy(f, true, "#38bdf8");
     spawnPopup(f.x, f.y - 34, "+15 TRUST / +20 CR", "#86efac");
     log(`Shared Intel with ${f.short}: +15 Trust.`, "good");
+    advanceTutorial(1);
     checkEndCondition();
     syncUI();
   }
@@ -371,6 +410,9 @@
     intelVal.textContent = state.intel;
     goalFill.style.width = `${Math.min(100, (state.credits / GOAL_CREDITS) * 100)}%`;
 
+    hazardStatus.textContent = state.hazardsActive ? "ACTIVE" : "STANDBY";
+    hazardStatus.className = `value ${state.hazardsActive ? "active-hazard" : "muted-val"}`;
+
     tabs.forEach((t, i) => t.classList.toggle("active", i === state.selectedFaction));
     factionName.textContent = f.name;
     factionDesc.textContent = f.desc;
@@ -385,6 +427,12 @@
     buyIntelBtn.disabled = state.credits < 45;
     shareIntelBtn.disabled = state.intel <= 0;
 
+    // Highlight active tutorial button
+    shareIntelBtn.classList.toggle("hint-pulse", mode === "playing" && state.tutorialStep === 1);
+    if (sellOreBtn) {
+      sellOreBtn.classList.toggle("hint-pulse", mode === "playing" && state.tutorialStep === 2);
+    }
+
     priceGrain.textContent = f.prices.grain;
     priceOre.textContent = f.prices.ore;
     priceSilk.textContent = f.prices.silk;
@@ -398,21 +446,18 @@
     }
   }
 
-  // Pointer events mapped through boundingClientRect -> logical 960x540 space
+  // Pointer mapping through boundingClientRect -> logical 960x540 space
   canvas.addEventListener("pointermove", (e) => {
     const p = toLogicalCoords(e.clientX, e.clientY);
-    pointerLogical = p;
     pointerReadout.textContent = `PTR (${Math.round(p.x)}, ${Math.round(p.y)})`;
   });
 
   canvas.addEventListener("pointerleave", () => {
-    pointerLogical = { x: null, y: null };
     pointerReadout.textContent = "PTR (—, —)";
   });
 
   canvas.addEventListener("pointerdown", (e) => {
     const p = toLogicalCoords(e.clientX, e.clientY);
-    pointerLogical = p;
     pointerReadout.textContent = `PTR (${Math.round(p.x)}, ${Math.round(p.y)})`;
     if (mode !== "playing") return;
     for (const f of state.factions) {
@@ -421,6 +466,7 @@
       if (dx * dx + dy * dy <= 44 * 44) {
         state.selectedFaction = f.id;
         f.pulse = 0.85;
+        if (f.id === 0) advanceTutorial(0);
         syncUI();
         break;
       }
@@ -436,6 +482,7 @@
   tabs.forEach((tab) => {
     tab.addEventListener("click", () => {
       state.selectedFaction = Number(tab.dataset.faction);
+      if (state.selectedFaction === 0) advanceTutorial(0);
       syncUI();
     });
   });
@@ -446,29 +493,41 @@
 
   window.addEventListener("resize", setupCanvas);
 
-  // Drawing
+  // Low-contrast diplomatic sea & archipelago background
   function drawBackground() {
-    const grad = ctx.createRadialGradient(320, 260, 40, 420, 270, 680);
-    grad.addColorStop(0, "#10243d");
-    grad.addColorStop(1, "#060d18");
+    const grad = ctx.createRadialGradient(325, 274, 40, 400, 270, 680);
+    grad.addColorStop(0, "#0f2033");
+    grad.addColorStop(1, "#060c15");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
 
-    // Cartographic grid aligned to logical coordinates
-    ctx.strokeStyle = "rgba(120, 175, 230, 0.07)";
+    // Subtle diplomatic treaty rings centered on Meridian Hub
+    ctx.strokeStyle = "rgba(125, 165, 210, 0.06)";
     ctx.lineWidth = 1;
+    [95, 180, 260].forEach((r) => {
+      ctx.beginPath();
+      ctx.arc(HUB_POS.x, HUB_POS.y, r, 0, Math.PI * 2);
+      ctx.stroke();
+    });
+
+    // Low-contrast compass rose
+    ctx.strokeStyle = "rgba(125, 165, 210, 0.05)";
     ctx.beginPath();
-    for (let x = 0; x <= LOGICAL_W; x += 60) {
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, LOGICAL_H);
-    }
-    for (let y = 0; y <= LOGICAL_H; y += 60) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(LOGICAL_W, y);
-    }
+    ctx.moveTo(HUB_POS.x - 280, HUB_POS.y);
+    ctx.lineTo(HUB_POS.x + 280, HUB_POS.y);
+    ctx.moveTo(HUB_POS.x, HUB_POS.y - 220);
+    ctx.lineTo(HUB_POS.x, HUB_POS.y + 220);
     ctx.stroke();
 
-    // Subtle divider showing the reserved playfield vs trade panel area
+    // Soft island silhouettes (muted so foreground nodes pop with contrast)
+    ISLANDS.forEach((isl) => {
+      ctx.fillStyle = "rgba(22, 38, 58, 0.55)";
+      ctx.beginPath();
+      ctx.ellipse(isl.x, isl.y, isl.rx, isl.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Subtle divider for reserved trade panel area
     ctx.strokeStyle = "rgba(56, 189, 248, 0.14)";
     ctx.setLineDash([4, 6]);
     ctx.beginPath();
@@ -477,33 +536,28 @@
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Ambient nodes
+    // Ambient background stars
     state.stars.forEach((s) => {
-      const alpha = s.a + Math.sin(elapsed * s.speed + s.x * 0.02) * 0.1;
-      ctx.fillStyle = `rgba(186, 230, 253, ${Math.max(0.05, alpha)})`;
+      const alpha = s.a + Math.sin(elapsed * s.speed + s.x * 0.02) * 0.06;
+      ctx.fillStyle = `rgba(186, 230, 253, ${Math.max(0.04, alpha)})`;
       ctx.beginPath();
       ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
       ctx.fill();
     });
   }
 
-  // Subtle corner ticks to verify 960x540 bounds at any window size
   function drawCornerMarkers() {
     const len = 14;
     ctx.strokeStyle = "rgba(56, 189, 248, 0.55)";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    // Top-left (0, 0)
     ctx.moveTo(2, len); ctx.lineTo(2, 2); ctx.lineTo(len, 2);
-    // Top-right (960, 0)
     ctx.moveTo(LOGICAL_W - len, 2); ctx.lineTo(LOGICAL_W - 2, 2); ctx.lineTo(LOGICAL_W - 2, len);
-    // Bottom-left (0, 540)
     ctx.moveTo(2, LOGICAL_H - len); ctx.lineTo(2, LOGICAL_H - 2); ctx.lineTo(len, LOGICAL_H - 2);
-    // Bottom-right (960, 540)
     ctx.moveTo(LOGICAL_W - len, LOGICAL_H - 2); ctx.lineTo(LOGICAL_W - 2, LOGICAL_H - 2); ctx.lineTo(LOGICAL_W - 2, LOGICAL_H - len);
     ctx.stroke();
 
-    ctx.fillStyle = "rgba(186, 230, 253, 0.45)";
+    ctx.fillStyle = "rgba(186, 230, 253, 0.42)";
     ctx.font = "600 10px ui-monospace, Consolas, monospace";
     ctx.textAlign = "left";
     ctx.fillText("0,0", 8, 16);
@@ -520,48 +574,87 @@
       ctx.beginPath();
       ctx.moveTo(HUB_POS.x, HUB_POS.y);
       ctx.lineTo(f.x, f.y);
-      ctx.strokeStyle = selected ? f.color : "rgba(148, 197, 255, 0.25)";
-      ctx.lineWidth = selected ? 3 : 1.75;
-      ctx.setLineDash([8, 8]);
+      ctx.strokeStyle = selected ? f.color : "rgba(180, 210, 245, 0.34)";
+      ctx.lineWidth = selected ? 3.2 : 2;
+      ctx.setLineDash([8, 7]);
       ctx.lineDashOffset = -elapsed * (selected ? 26 : 12);
       ctx.stroke();
       ctx.restore();
     });
   }
 
+  // High-contrast interactive embassy / hub nodes
   function drawNode(x, y, radius, color, title, sub, selected, trust) {
-    const glow = ctx.createRadialGradient(x, y, radius * 0.4, x, y, radius * 1.9);
-    glow.addColorStop(0, selected ? `${color}55` : `${color}28`);
-    glow.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.fillStyle = glow;
+    // High-contrast shadow plate
+    ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
     ctx.beginPath();
-    ctx.arc(x, y, radius * 1.9, 0, Math.PI * 2);
+    ctx.arc(x, y + 4, radius + 3, 0, Math.PI * 2);
     ctx.fill();
 
+    // Trust arc
     if (typeof trust === "number") {
       ctx.beginPath();
-      ctx.arc(x, y, radius + 7, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * trust) / 100);
+      ctx.arc(x, y, radius + 8, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * trust) / 100);
       ctx.strokeStyle = color;
-      ctx.lineWidth = 3.5;
+      ctx.lineWidth = 4;
       ctx.stroke();
     }
 
-    ctx.fillStyle = "#0b1626";
+    // Crisp outer rim
+    ctx.fillStyle = "#102238";
     ctx.strokeStyle = selected ? "#ffffff" : color;
-    ctx.lineWidth = selected ? 3 : 2.2;
+    ctx.lineWidth = selected ? 3.5 : 2.8;
     ctx.beginPath();
     ctx.arc(x, y, radius, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = "#f1f5f9";
+    // Inner bright crest dot
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, 7, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Labels with subtle dark backing for contrast
     ctx.font = "700 13px 'Segoe UI', system-ui, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(title, x, y + radius + 21);
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillText(title, x, y + radius + 22);
 
-    ctx.fillStyle = "#94a3b8";
     ctx.font = "600 11px 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText(sub, x, y + radius + 35);
+    ctx.fillStyle = "#cbd5e1";
+    ctx.fillText(sub, x, y + radius + 36);
+  }
+
+  // First-interaction hint directly on canvas; disappears automatically after success
+  function drawTutorialHint() {
+    if (mode !== "playing" || state.tutorialStep !== 0) return;
+    const f = state.factions[0];
+    const pulse = 1 + Math.sin(elapsed * 5) * 0.14;
+
+    ctx.save();
+    ctx.strokeStyle = "#f6c453";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(f.x, f.y, 40 * pulse, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Short hint pill
+    const bx = f.x + 48;
+    const by = f.y - 16;
+    ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
+    ctx.strokeStyle = "#f6c453";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, 128, 30, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#fde68a";
+    ctx.font = "700 11px 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("1. Click Ironclad", bx + 64, by + 19);
+    ctx.restore();
   }
 
   function drawConvoys() {
@@ -592,11 +685,15 @@
 
   function update(dt) {
     elapsed += dt;
-    if (mode === "playing") {
+    // Keep auto-cycle paused during tutorial so players learn at their own pace
+    if (mode === "playing" && state.tutorialStep >= 3) {
       state.cycleTimer += dt;
       cycleFill.style.width = `${Math.min(100, (state.cycleTimer / CYCLE_DURATION) * 100)}%`;
       if (state.cycleTimer >= CYCLE_DURATION) advanceCycle();
+    } else {
+      cycleFill.style.width = "0%";
     }
+
     state.factions.forEach((f) => {
       if (f.pulse > 0) f.pulse = Math.max(0, f.pulse - dt * 2.5);
     });
@@ -621,6 +718,7 @@
       const selected = mode === "playing" && f.id === state.selectedFaction;
       drawNode(f.x, f.y, 26 + f.pulse * 4, f.color, f.short, `Trust ${f.trust}`, selected, f.trust);
     });
+    drawTutorialHint();
     drawPopups();
     drawCornerMarkers();
   }
@@ -634,7 +732,6 @@
     requestAnimationFrame(loop);
   }
 
-  // Expose a quick read-only helper for checking corner mapping
   window.G0625_checkCorners = () => {
     const r = canvas.getBoundingClientRect();
     return {

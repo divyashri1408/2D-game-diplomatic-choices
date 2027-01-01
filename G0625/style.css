@@ -97,6 +97,22 @@ body {
   color: var(--gold);
 }
 
+.value.muted-val {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.value.active-hazard {
+  color: #f87171;
+  font-size: 11px;
+}
+
+.hint-pulse {
+  outline: 2px solid #f6c453;
+  outline-offset: 2px;
+  box-shadow: 0 0 12px rgba(246, 196, 83, 0.6);
+}
+
 .inventory {
   gap: 6px;
 }
