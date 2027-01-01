@@ -7,12 +7,10 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <div id="app">
-    <canvas id="gameCanvas" aria-label="Meridian Exchange Strategy Map"></canvas>
-
-    <!-- Top HUD -->
-    <header id="hudTop" class="hud hidden">
-      <div class="hud-group">
+  <div id="shell">
+    <!-- Reserved top bar: stats + Retry -->
+    <header id="hudTop" class="bar top-bar">
+      <div class="bar-group">
         <div class="brand">G0625 <span>MERIDIAN</span></div>
         <div class="stat">
           <span class="label">CYCLE</span>
@@ -24,135 +22,128 @@
         </div>
       </div>
 
-      <div class="hud-group inventory">
-        <div class="inv-item" title="Grain">
-          <span class="dot grain"></span>
-          <span class="inv-label">GRAIN</span>
-          <span id="grainVal" class="value">8</span>
-        </div>
-        <div class="inv-item" title="Ore">
-          <span class="dot ore"></span>
-          <span class="inv-label">ORE</span>
-          <span id="oreVal" class="value">5</span>
-        </div>
-        <div class="inv-item" title="Silk">
-          <span class="dot silk"></span>
-          <span class="inv-label">SILK</span>
-          <span id="silkVal" class="value">3</span>
-        </div>
-        <div class="inv-item" title="Intel Packets">
-          <span class="dot intel"></span>
-          <span class="inv-label">INTEL</span>
-          <span id="intelVal" class="value">2</span>
-        </div>
+      <div class="bar-group inventory">
+        <div class="inv-item" title="Grain"><i class="dot grain"></i><span>G</span><strong id="grainVal">8</strong></div>
+        <div class="inv-item" title="Ore"><i class="dot ore"></i><span>O</span><strong id="oreVal">5</strong></div>
+        <div class="inv-item" title="Silk"><i class="dot silk"></i><span>S</span><strong id="silkVal">3</strong></div>
+        <div class="inv-item" title="Intel"><i class="dot intel"></i><span>I</span><strong id="intelVal">2</strong></div>
       </div>
 
-      <div class="hud-group">
+      <div class="bar-group">
         <div class="goal-wrap">
-          <span class="label">GOAL: 1,000 CR</span>
+          <span class="label">GOAL 1,000 CR</span>
           <div class="goal-bar"><div id="goalFill"></div></div>
         </div>
-        <button id="nextCycleBtn" class="btn-secondary" title="Advance to next market cycle">NEXT CYCLE</button>
+        <button id="nextCycleBtn" class="btn-secondary" title="Advance to next market cycle">Next Cycle</button>
+        <button id="retryBtn" class="btn-secondary btn-retry" title="Restart game">Retry</button>
       </div>
     </header>
 
-    <!-- Side Trade & Intel Panel -->
-    <aside id="tradePanel" class="hud hidden">
-      <div class="faction-tabs">
-        <button class="tab active" data-faction="0">Ironclad</button>
-        <button class="tab" data-faction="1">Aurelia</button>
-        <button class="tab" data-faction="2">Vesper</button>
+    <!-- Main playfield stage fitted to 960 x 540 logical canvas -->
+    <main id="stageWrap">
+      <div id="stage">
+        <canvas id="gameCanvas" width="960" height="540" aria-label="Meridian Exchange 960 by 540 Strategy Playfield"></canvas>
+
+        <!-- Trade & Intel panel docked cleanly on the right of the stage -->
+        <aside id="tradePanel" class="panel hidden">
+          <div class="faction-tabs">
+            <button class="tab active" data-faction="0">Ironclad</button>
+            <button class="tab" data-faction="1">Aurelia</button>
+            <button class="tab" data-faction="2">Vesper</button>
+          </div>
+
+          <div class="panel-body">
+            <div class="faction-header">
+              <div>
+                <h2 id="factionName">Ironclad Syndicate</h2>
+                <p id="factionDesc" class="muted">Industrial guild • Values Ore</p>
+              </div>
+              <div class="trust-badge">
+                <span class="label">TRUST</span>
+                <span id="factionTrust" class="value">40</span>
+              </div>
+            </div>
+
+            <div class="intel-box">
+              <div class="intel-header">
+                <span class="label">FACTION BRIEFING</span>
+                <span id="intelStatus" class="tag unknown">FOGGED</span>
+              </div>
+              <p id="intelText" class="intel-text">Buy or share Intel to uncover next cycle's price shift.</p>
+              <div class="intel-actions">
+                <button id="buyIntelBtn" class="btn-action intel-btn">Buy Intel (45)</button>
+                <button id="shareIntelBtn" class="btn-action share-btn">Share (+15 Trust)</button>
+              </div>
+            </div>
+
+            <div class="market-section">
+              <div class="market-head">
+                <span>RESOURCE</span>
+                <span>PRICE</span>
+                <span>TRADE</span>
+              </div>
+              <div class="trade-row">
+                <span class="good-name"><i class="dot grain"></i>Grain</span>
+                <span id="priceGrain" class="price">20</span>
+                <div class="trade-btns">
+                  <button class="btn-mini buy" data-action="buy" data-good="grain">Buy</button>
+                  <button class="btn-mini sell" data-action="sell" data-good="grain">Sell</button>
+                </div>
+              </div>
+              <div class="trade-row">
+                <span class="good-name"><i class="dot ore"></i>Ore</span>
+                <span id="priceOre" class="price">38</span>
+                <div class="trade-btns">
+                  <button class="btn-mini buy" data-action="buy" data-good="ore">Buy</button>
+                  <button class="btn-mini sell" data-action="sell" data-good="ore">Sell</button>
+                </div>
+              </div>
+              <div class="trade-row">
+                <span class="good-name"><i class="dot silk"></i>Silk</span>
+                <span id="priceSilk" class="price">62</span>
+                <div class="trade-btns">
+                  <button class="btn-mini buy" data-action="buy" data-good="silk">Buy</button>
+                  <button class="btn-mini sell" data-action="sell" data-good="silk">Sell</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="eventLog" class="event-log">
+              <div class="log-entry">Trade routes open. Click a faction node or tab.</div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Start / End Overlay inside the stage -->
+        <div id="overlay" class="overlay">
+          <div class="modal">
+            <div class="badge">G0625 • 960×540 LOGICAL PLAYFIELD</div>
+            <h1 id="overlayTitle">Meridian Exchange</h1>
+            <p id="overlaySubtitle">
+              Trade <strong>Grain</strong>, <strong>Ore</strong>, and <strong>Silk</strong> and exchange
+              <strong>Intel</strong> with competing factions. Reach <strong>1,000 Credits</strong> or
+              <strong>80+ Trust</strong> with all three factions before Cycle 12 ends.
+            </p>
+            <div id="overlayStats" class="overlay-stats hidden"></div>
+            <button id="startBtn" class="btn-primary">Start Game</button>
+          </div>
+        </div>
       </div>
+    </main>
 
-      <div class="panel-body">
-        <div class="faction-header">
-          <div>
-            <h2 id="factionName">Ironclad Syndicate</h2>
-            <p id="factionDesc" class="muted">Industrial guild • Values Ore</p>
-          </div>
-          <div class="trust-badge">
-            <span class="label">TRUST</span>
-            <span id="factionTrust" class="value">40</span>
-          </div>
-        </div>
-
-        <div class="intel-box">
-          <div class="intel-header">
-            <span class="label">FACTION BRIEFING</span>
-            <span id="intelStatus" class="tag unknown">FOGGED</span>
-          </div>
-          <p id="intelText" class="intel-text">Buy or share Intel to uncover next cycle's price shift.</p>
-          <div class="intel-actions">
-            <button id="buyIntelBtn" class="btn-action intel-btn">Buy Intel (45 CR)</button>
-            <button id="shareIntelBtn" class="btn-action share-btn">Share Intel (+15 Trust)</button>
-          </div>
-        </div>
-
-        <div class="market-section">
-          <div class="market-head">
-            <span>RESOURCE</span>
-            <span>PRICE</span>
-            <span>TRADE</span>
-          </div>
-
-          <div class="trade-row" data-good="grain">
-            <span class="good-name"><i class="dot grain"></i>Grain</span>
-            <span id="priceGrain" class="price">20</span>
-            <div class="trade-btns">
-              <button class="btn-mini buy" data-action="buy" data-good="grain">Buy</button>
-              <button class="btn-mini sell" data-action="sell" data-good="grain">Sell</button>
-            </div>
-          </div>
-
-          <div class="trade-row" data-good="ore">
-            <span class="good-name"><i class="dot ore"></i>Ore</span>
-            <span id="priceOre" class="price">38</span>
-            <div class="trade-btns">
-              <button class="btn-mini buy" data-action="buy" data-good="ore">Buy</button>
-              <button class="btn-mini sell" data-action="sell" data-good="ore">Sell</button>
-            </div>
-          </div>
-
-          <div class="trade-row" data-good="silk">
-            <span class="good-name"><i class="dot silk"></i>Silk</span>
-            <span id="priceSilk" class="price">62</span>
-            <div class="trade-btns">
-              <button class="btn-mini buy" data-action="buy" data-good="silk">Buy</button>
-              <button class="btn-mini sell" data-action="sell" data-good="silk">Sell</button>
-            </div>
-          </div>
-        </div>
-
-        <div id="eventLog" class="event-log">
-          <div class="log-entry">Trade routes open. Click a faction node or use tabs.</div>
-        </div>
+    <!-- Reserved bottom bar: instructions + forecast + pointer coords -->
+    <footer id="hudBottom" class="bar bottom-bar">
+      <div class="instructions">
+        <strong>Controls:</strong> Click a faction node or tab to select • Buy/Sell goods • Buy or Share Intel to reveal price shifts &amp; raise Trust.
       </div>
-    </aside>
-
-    <!-- Bottom Market Ticker -->
-    <footer id="tickerBar" class="hud hidden">
-      <span class="ticker-label">FORECAST</span>
-      <span id="forecastText">Scout factions with Intel to reveal next cycle's market trends.</span>
-      <span class="cycle-timer-wrap">
-        <span id="cycleFill"></span>
-      </span>
+      <div class="footer-right">
+        <span id="forecastText" class="forecast">Scout factions to reveal trends.</span>
+        <span id="pointerReadout" class="coords">PTR (—, —)</span>
+        <span class="cycle-timer-wrap" title="Cycle timer">
+          <span id="cycleFill"></span>
+        </span>
+      </div>
     </footer>
-
-    <!-- Start / End Overlay -->
-    <div id="overlay" class="overlay">
-      <div class="modal">
-        <div class="badge">G0625 • 2D STRATEGY</div>
-        <h1 id="overlayTitle">Meridian Exchange</h1>
-        <p id="overlaySubtitle">
-          Command a merchant guild across a living trade network. Trade
-          <strong>Grain</strong>, <strong>Ore</strong>, and <strong>Silk</strong>, and buy or share
-          <strong>Intel</strong> with rival factions to reach <strong>1,000 Credits</strong> or win
-          <strong>80+ Trust</strong> with all three factions before Cycle 12 ends.
-        </p>
-        <div id="overlayStats" class="overlay-stats hidden"></div>
-        <button id="startBtn" class="btn-primary">Start Game</button>
-      </div>
-    </div>
   </div>
 
   <script src="game.js"></script>

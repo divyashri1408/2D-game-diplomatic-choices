@@ -1,6 +1,10 @@
 (() => {
   "use strict";
 
+  // Fixed logical playfield dimensions
+  const LOGICAL_W = 960;
+  const LOGICAL_H = 540;
+
   const canvas = document.getElementById("gameCanvas");
   const ctx = canvas.getContext("2d");
 
@@ -10,10 +14,8 @@
   const overlaySubtitle = document.getElementById("overlaySubtitle");
   const overlayStats = document.getElementById("overlayStats");
   const startBtn = document.getElementById("startBtn");
-
-  const hudTop = document.getElementById("hudTop");
+  const retryBtn = document.getElementById("retryBtn");
   const tradePanel = document.getElementById("tradePanel");
-  const tickerBar = document.getElementById("tickerBar");
 
   const cycleVal = document.getElementById("cycleVal");
   const creditsVal = document.getElementById("creditsVal");
@@ -38,23 +40,24 @@
   const priceSilk = document.getElementById("priceSilk");
   const eventLog = document.getElementById("eventLog");
   const forecastText = document.getElementById("forecastText");
+  const pointerReadout = document.getElementById("pointerReadout");
   const cycleFill = document.getElementById("cycleFill");
 
   // Constants
   const MAX_CYCLES = 12;
   const GOAL_CREDITS = 1000;
   const GOAL_TRUST = 80;
-  const CYCLE_DURATION = 22; // seconds before auto-advancing
+  const CYCLE_DURATION = 22;
   const GOODS = ["grain", "ore", "silk"];
   const BASE_PRICES = { grain: 20, ore: 38, silk: 62 };
 
-  // State
-  let width = 0;
-  let height = 0;
-  let dpr = 1;
+  // Logical map layout (left 66% of the 960x540 playfield; right 31% reserved for trade panel)
+  const HUB_POS = { x: 325, y: 272 };
+
   let lastTime = 0;
   let elapsed = 0;
   let mode = "title"; // "title" | "playing" | "ended"
+  let pointerLogical = { x: null, y: null };
 
   const state = {
     cycle: 1,
@@ -84,10 +87,8 @@
         intelKnown: false,
         prices: { grain: 20, ore: 44, silk: 60 },
         secret: "",
-        nx: 0.24,
-        ny: 0.28,
-        x: 0,
-        y: 0,
+        x: 155,
+        y: 132,
         pulse: 0
       },
       {
@@ -101,10 +102,8 @@
         intelKnown: false,
         prices: { grain: 24, ore: 35, silk: 58 },
         secret: "",
-        nx: 0.22,
-        ny: 0.72,
-        x: 0,
-        y: 0,
+        x: 148,
+        y: 410,
         pulse: 0
       },
       {
@@ -118,57 +117,42 @@
         intelKnown: false,
         prices: { grain: 19, ore: 37, silk: 72 },
         secret: "",
-        nx: 0.54,
-        ny: 0.68,
-        x: 0,
-        y: 0,
+        x: 520,
+        y: 345,
         pulse: 0
       }
     ];
   }
 
-  function hubPosition() {
-    const usableW = Math.max(360, width - (mode === "playing" && width > 640 ? 316 : 0));
-    return {
-      x: usableW * 0.52,
-      y: height * 0.49
-    };
-  }
-
-  function updateNodePositions() {
-    const usableW = Math.max(360, width - (mode === "playing" && width > 640 ? 316 : 0));
-    const hub = hubPosition();
-    const radiusX = Math.min(usableW * 0.34, 240);
-    const radiusY = Math.min(height * 0.31, 185);
-    const angles = [-Math.PI * 0.78, Math.PI * 0.78, Math.PI * 0.14];
-
-    state.factions.forEach((f, i) => {
-      f.x = hub.x + Math.cos(angles[i]) * radiusX;
-      f.y = hub.y + Math.sin(angles[i]) * radiusY;
-    });
-  }
-
   function initStars() {
     state.stars = [];
-    for (let i = 0; i < 64; i++) {
+    for (let i = 0; i < 56; i++) {
       state.stars.push({
-        x: Math.random(),
-        y: Math.random(),
-        r: Math.random() * 1.4 + 0.4,
-        a: Math.random() * 0.45 + 0.15,
+        x: Math.random() * LOGICAL_W,
+        y: Math.random() * LOGICAL_H,
+        r: Math.random() * 1.3 + 0.4,
+        a: Math.random() * 0.42 + 0.14,
         speed: Math.random() * 1.4 + 0.5
       });
     }
   }
 
-  function resize() {
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
-    width = window.innerWidth;
-    height = window.innerHeight;
-    canvas.width = Math.floor(width * dpr);
-    canvas.height = Math.floor(height * dpr);
+  // Keep crisp DPR backing store for the 960x540 logical canvas
+  function setupCanvas() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(LOGICAL_W * dpr);
+    canvas.height = Math.round(LOGICAL_H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    updateNodePositions();
+  }
+
+  // Map viewport pointer coordinates into logical 960x540 canvas space
+  function toLogicalCoords(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return { x: 0, y: 0 };
+    return {
+      x: ((clientX - rect.left) / rect.width) * LOGICAL_W,
+      y: ((clientY - rect.top) / rect.height) * LOGICAL_H
+    };
   }
 
   function rollForecast() {
@@ -179,12 +163,10 @@
     const verb = dir > 0 ? "surge (+35%)" : "drop (-25%)";
     state.factions.forEach((f) => {
       f.intelKnown = false;
-      if (f.id === 2) {
-        f.secret = `Rumor: ${goodLabel} will ${verb} next cycle.`;
-      } else {
-        const fav = f.favorite.toUpperCase();
-        f.secret = `Demand: ${f.short} is stocking ${fav}. ${goodLabel} expected to ${verb}.`;
-      }
+      f.secret =
+        f.id === 2
+          ? `Rumor: ${goodLabel} will ${verb} next cycle.`
+          : `Demand: ${f.short} stocks ${f.favorite.toUpperCase()}. ${goodLabel} to ${verb}.`;
     });
   }
 
@@ -199,8 +181,7 @@
         }
         const noise = 0.88 + Math.random() * 0.24;
         const trustBonus = (f.trust - 40) * 0.002;
-        price = price * noise * (1 + trustBonus * 0.1);
-        f.prices[g] = Math.max(8, Math.round(price));
+        f.prices[g] = Math.max(8, Math.round(price * noise * (1 + trustBonus * 0.1)));
       });
     });
     rollForecast();
@@ -211,24 +192,23 @@
     div.className = `log-entry ${cls}`;
     div.textContent = `[C${state.cycle}] ${msg}`;
     eventLog.prepend(div);
-    while (eventLog.children.length > 6) {
+    while (eventLog.children.length > 5) {
       eventLog.removeChild(eventLog.lastChild);
     }
   }
 
   function spawnPopup(x, y, text, color) {
-    state.popups.push({ x, y, text, color, life: 1.15, maxLife: 1.15 });
+    state.popups.push({ x, y, text, color, life: 1.1, maxLife: 1.1 });
   }
 
   function spawnConvoy(faction, outbound, color) {
-    const hub = hubPosition();
     state.convoys.push({
-      sx: outbound ? hub.x : faction.x,
-      sy: outbound ? hub.y : faction.y,
-      tx: outbound ? faction.x : hub.x,
-      ty: outbound ? faction.y : hub.y,
+      sx: outbound ? HUB_POS.x : faction.x,
+      sy: outbound ? HUB_POS.y : faction.y,
+      tx: outbound ? faction.x : HUB_POS.x,
+      ty: outbound ? faction.y : HUB_POS.y,
       t: 0,
-      duration: 0.9,
+      duration: 0.85,
       color
     });
   }
@@ -236,15 +216,15 @@
   function checkEndCondition() {
     const allTrusted = state.factions.every((f) => f.trust >= GOAL_TRUST);
     if (state.credits >= GOAL_CREDITS) {
-      endGame("Victory — Merchant Sovereign!", `You reached ${state.credits} Credits in Cycle ${state.cycle}.`);
+      endGame("Victory — Merchant Sovereign!", `Reached ${state.credits} Credits in Cycle ${state.cycle}.`);
       return true;
     }
     if (allTrusted) {
-      endGame("Victory — Grand Accord!", `All three factions reached ${GOAL_TRUST}+ Trust by Cycle ${state.cycle}.`);
+      endGame("Victory — Grand Accord!", `All factions reached ${GOAL_TRUST}+ Trust by Cycle ${state.cycle}.`);
       return true;
     }
     if (state.cycle > MAX_CYCLES) {
-      endGame("Cycle 12 Ended", `Final treasury: ${state.credits} Credits. Reach ${GOAL_CREDITS} CR or ${GOAL_TRUST}+ Trust with all factions to win.`);
+      endGame("Cycle 12 Ended", `Treasury: ${state.credits} CR. Reach ${GOAL_CREDITS} CR or ${GOAL_TRUST}+ Trust to win.`);
       return true;
     }
     return false;
@@ -252,9 +232,7 @@
 
   function endGame(title, subtitle) {
     mode = "ended";
-    hudTop.classList.add("hidden");
     tradePanel.classList.add("hidden");
-    tickerBar.classList.add("hidden");
     overlay.classList.remove("hidden");
     overlayTitle.textContent = title;
     overlaySubtitle.textContent = subtitle;
@@ -284,15 +262,12 @@
     eventLog.innerHTML = "";
     rollForecast();
     applyMarketCycle();
-    updateNodePositions();
 
     overlay.classList.add("hidden");
     overlayStats.classList.add("hidden");
-    hudTop.classList.remove("hidden");
     tradePanel.classList.remove("hidden");
-    tickerBar.classList.remove("hidden");
 
-    log("Guild Charter active. Trade goods & intel with rival factions.", "info");
+    log("Guild Charter active. Trade goods & intel.", "info");
     syncUI();
   }
 
@@ -301,11 +276,7 @@
     state.cycle += 1;
     state.cycleTimer = 0;
     if (checkEndCondition()) return;
-
-    // Small passive intel generation every 2 cycles
-    if (state.cycle % 2 === 1) {
-      state.intel += 1;
-    }
+    if (state.cycle % 2 === 1) state.intel += 1;
     applyMarketCycle();
     log("Market prices shifted for the new cycle.", "warn");
     syncUI();
@@ -331,7 +302,7 @@
       f.pulse = 1;
       spawnConvoy(f, false, good === "grain" ? "#69d88f" : good === "ore" ? "#f08c4b" : "#c084fc");
       spawnPopup(f.x, f.y - 34, `+1 ${good.toUpperCase()}`, "#bae6fd");
-      log(`Bought 1 ${good.toUpperCase()} from ${f.short} for ${buyPrice} CR.`, "info");
+      log(`Bought 1 ${good.toUpperCase()} from ${f.short} (-${buyPrice} CR).`, "info");
     } else {
       if (state.goods[good] <= 0) {
         log(`No ${good.toUpperCase()} left to sell.`, "warn");
@@ -345,7 +316,7 @@
       f.pulse = 1;
       spawnConvoy(f, true, "#f6c453");
       spawnPopup(f.x, f.y - 34, `+${sellPrice} CR`, "#f6c453");
-      log(`Sold 1 ${good.toUpperCase()} to ${f.short} for ${sellPrice} CR (+${trustGain} Trust).`, "good");
+      log(`Sold 1 ${good.toUpperCase()} to ${f.short} (+${sellPrice} CR).`, "good");
     }
 
     checkEndCondition();
@@ -355,18 +326,17 @@
   function buyIntel() {
     if (mode !== "playing") return;
     const f = state.factions[state.selectedFaction];
-    const cost = 45;
-    if (state.credits < cost) {
-      log("Need 45 CR to buy an Intel dossier.", "warn");
+    if (state.credits < 45) {
+      log("Need 45 CR to buy Intel.", "warn");
       return;
     }
-    state.credits -= cost;
+    state.credits -= 45;
     state.intel += 1;
     f.intelKnown = true;
     f.pulse = 1;
     spawnConvoy(f, false, "#38bdf8");
     spawnPopup(f.x, f.y - 34, "+1 INTEL", "#38bdf8");
-    log(`Bought Intel from ${f.short}. Market forecast revealed.`, "info");
+    log(`Bought Intel from ${f.short}.`, "info");
     syncUI();
   }
 
@@ -374,7 +344,7 @@
     if (mode !== "playing") return;
     const f = state.factions[state.selectedFaction];
     if (state.intel <= 0) {
-      log("No Intel packets available to share.", "warn");
+      log("No Intel packets to share.", "warn");
       return;
     }
     state.intel -= 1;
@@ -384,7 +354,7 @@
     f.pulse = 1;
     spawnConvoy(f, true, "#38bdf8");
     spawnPopup(f.x, f.y - 34, "+15 TRUST / +20 CR", "#86efac");
-    log(`Shared Intel with ${f.short}: +15 Trust, +20 CR.`, "good");
+    log(`Shared Intel with ${f.short}: +15 Trust.`, "good");
     checkEndCondition();
     syncUI();
   }
@@ -422,32 +392,43 @@
     const anyKnown = state.factions.some((fac) => fac.intelKnown);
     if (anyKnown && state.nextForecast) {
       const dirText = state.nextForecast.dir > 0 ? "surging ▲" : "falling ▼";
-      forecastText.textContent = `Next cycle forecast: ${state.nextForecast.good.toUpperCase()} is ${dirText}.`;
+      forecastText.textContent = `Next: ${state.nextForecast.good.toUpperCase()} ${dirText}`;
     } else {
-      forecastText.textContent = "Scout factions with Intel to reveal next cycle's market trends.";
+      forecastText.textContent = "Scout factions to reveal trends.";
     }
   }
 
-  // Canvas interaction
+  // Pointer events mapped through boundingClientRect -> logical 960x540 space
+  canvas.addEventListener("pointermove", (e) => {
+    const p = toLogicalCoords(e.clientX, e.clientY);
+    pointerLogical = p;
+    pointerReadout.textContent = `PTR (${Math.round(p.x)}, ${Math.round(p.y)})`;
+  });
+
+  canvas.addEventListener("pointerleave", () => {
+    pointerLogical = { x: null, y: null };
+    pointerReadout.textContent = "PTR (—, —)";
+  });
+
   canvas.addEventListener("pointerdown", (e) => {
+    const p = toLogicalCoords(e.clientX, e.clientY);
+    pointerLogical = p;
+    pointerReadout.textContent = `PTR (${Math.round(p.x)}, ${Math.round(p.y)})`;
     if (mode !== "playing") return;
-    const rect = canvas.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
     for (const f of state.factions) {
-      const dx = mx - f.x;
-      const dy = my - f.y;
-      if (dx * dx + dy * dy <= 42 * 42) {
+      const dx = p.x - f.x;
+      const dy = p.y - f.y;
+      if (dx * dx + dy * dy <= 44 * 44) {
         state.selectedFaction = f.id;
-        f.pulse = 0.8;
+        f.pulse = 0.85;
         syncUI();
         break;
       }
     }
   });
 
-  // UI event bindings
   startBtn.addEventListener("click", startGame);
+  retryBtn.addEventListener("click", startGame);
   nextCycleBtn.addEventListener("click", advanceCycle);
   buyIntelBtn.addEventListener("click", buyIntel);
   shareIntelBtn.addEventListener("click", shareIntel);
@@ -460,71 +441,95 @@
   });
 
   document.querySelectorAll(".btn-mini").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      tradeGood(btn.dataset.good, btn.dataset.action);
-    });
+    btn.addEventListener("click", () => tradeGood(btn.dataset.good, btn.dataset.action));
   });
 
-  window.addEventListener("resize", resize);
+  window.addEventListener("resize", setupCanvas);
 
-  // Rendering helpers
+  // Drawing
   function drawBackground() {
-    const grad = ctx.createRadialGradient(
-      width * 0.35,
-      height * 0.45,
-      60,
-      width * 0.4,
-      height * 0.5,
-      Math.max(width, height) * 0.8
-    );
+    const grad = ctx.createRadialGradient(320, 260, 40, 420, 270, 680);
     grad.addColorStop(0, "#10243d");
     grad.addColorStop(1, "#060d18");
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, width, height);
+    ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
 
-    // Subtle cartographic grid
-    ctx.strokeStyle = "rgba(120, 175, 230, 0.06)";
+    // Cartographic grid aligned to logical coordinates
+    ctx.strokeStyle = "rgba(120, 175, 230, 0.07)";
     ctx.lineWidth = 1;
-    const step = 48;
     ctx.beginPath();
-    for (let x = 0; x < width; x += step) {
+    for (let x = 0; x <= LOGICAL_W; x += 60) {
       ctx.moveTo(x, 0);
-      ctx.lineTo(x, height);
+      ctx.lineTo(x, LOGICAL_H);
     }
-    for (let y = 0; y < height; y += step) {
+    for (let y = 0; y <= LOGICAL_H; y += 60) {
       ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
+      ctx.lineTo(LOGICAL_W, y);
     }
     ctx.stroke();
 
-    // Ambient stars/nodes
+    // Subtle divider showing the reserved playfield vs trade panel area
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.14)";
+    ctx.setLineDash([4, 6]);
+    ctx.beginPath();
+    ctx.moveTo(646, 12);
+    ctx.lineTo(646, LOGICAL_H - 12);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Ambient nodes
     state.stars.forEach((s) => {
-      const alpha = s.a + Math.sin(elapsed * s.speed + s.x * 12) * 0.12;
+      const alpha = s.a + Math.sin(elapsed * s.speed + s.x * 0.02) * 0.1;
       ctx.fillStyle = `rgba(186, 230, 253, ${Math.max(0.05, alpha)})`;
       ctx.beginPath();
-      ctx.arc(s.x * width, s.y * height, s.r, 0, Math.PI * 2);
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
       ctx.fill();
     });
   }
 
-  function drawLanes(hub) {
+  // Subtle corner ticks to verify 960x540 bounds at any window size
+  function drawCornerMarkers() {
+    const len = 14;
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.55)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    // Top-left (0, 0)
+    ctx.moveTo(2, len); ctx.lineTo(2, 2); ctx.lineTo(len, 2);
+    // Top-right (960, 0)
+    ctx.moveTo(LOGICAL_W - len, 2); ctx.lineTo(LOGICAL_W - 2, 2); ctx.lineTo(LOGICAL_W - 2, len);
+    // Bottom-left (0, 540)
+    ctx.moveTo(2, LOGICAL_H - len); ctx.lineTo(2, LOGICAL_H - 2); ctx.lineTo(len, LOGICAL_H - 2);
+    // Bottom-right (960, 540)
+    ctx.moveTo(LOGICAL_W - len, LOGICAL_H - 2); ctx.lineTo(LOGICAL_W - 2, LOGICAL_H - 2); ctx.lineTo(LOGICAL_W - 2, LOGICAL_H - len);
+    ctx.stroke();
+
+    ctx.fillStyle = "rgba(186, 230, 253, 0.45)";
+    ctx.font = "600 10px ui-monospace, Consolas, monospace";
+    ctx.textAlign = "left";
+    ctx.fillText("0,0", 8, 16);
+    ctx.fillText("0,540", 8, LOGICAL_H - 8);
+    ctx.textAlign = "right";
+    ctx.fillText("960,0", LOGICAL_W - 8, 16);
+    ctx.fillText("960,540", LOGICAL_W - 8, LOGICAL_H - 8);
+  }
+
+  function drawLanes() {
     state.factions.forEach((f) => {
       const selected = mode === "playing" && f.id === state.selectedFaction;
       ctx.save();
       ctx.beginPath();
-      ctx.moveTo(hub.x, hub.y);
+      ctx.moveTo(HUB_POS.x, HUB_POS.y);
       ctx.lineTo(f.x, f.y);
       ctx.strokeStyle = selected ? f.color : "rgba(148, 197, 255, 0.25)";
       ctx.lineWidth = selected ? 3 : 1.75;
       ctx.setLineDash([8, 8]);
-      ctx.lineDashOffset = -elapsed * (selected ? 28 : 14);
+      ctx.lineDashOffset = -elapsed * (selected ? 26 : 12);
       ctx.stroke();
       ctx.restore();
     });
   }
 
   function drawNode(x, y, radius, color, title, sub, selected, trust) {
-    // Glow
     const glow = ctx.createRadialGradient(x, y, radius * 0.4, x, y, radius * 1.9);
     glow.addColorStop(0, selected ? `${color}55` : `${color}28`);
     glow.addColorStop(1, "rgba(0,0,0,0)");
@@ -533,7 +538,6 @@
     ctx.arc(x, y, radius * 1.9, 0, Math.PI * 2);
     ctx.fill();
 
-    // Trust arc
     if (typeof trust === "number") {
       ctx.beginPath();
       ctx.arc(x, y, radius + 7, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * trust) / 100);
@@ -542,7 +546,6 @@
       ctx.stroke();
     }
 
-    // Main circle
     ctx.fillStyle = "#0b1626";
     ctx.strokeStyle = selected ? "#ffffff" : color;
     ctx.lineWidth = selected ? 3 : 2.2;
@@ -551,15 +554,14 @@
     ctx.fill();
     ctx.stroke();
 
-    // Labels
     ctx.fillStyle = "#f1f5f9";
     ctx.font = "700 13px 'Segoe UI', system-ui, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(title, x, y + radius + 22);
+    ctx.fillText(title, x, y + radius + 21);
 
     ctx.fillStyle = "#94a3b8";
     ctx.font = "600 11px 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText(sub, x, y + radius + 37);
+    ctx.fillText(sub, x, y + radius + 35);
   }
 
   function drawConvoys() {
@@ -568,7 +570,7 @@
       const y = c.sy + (c.ty - c.sy) * c.t;
       ctx.fillStyle = c.color;
       ctx.shadowColor = c.color;
-      ctx.shadowBlur = 12;
+      ctx.shadowBlur = 10;
       ctx.beginPath();
       ctx.arc(x, y, 5.5, 0, Math.PI * 2);
       ctx.fill();
@@ -578,9 +580,8 @@
 
   function drawPopups() {
     state.popups.forEach((p) => {
-      const alpha = Math.max(0, p.life / p.maxLife);
       ctx.save();
-      ctx.globalAlpha = alpha;
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
       ctx.fillStyle = p.color;
       ctx.font = "800 12px 'Segoe UI', system-ui, sans-serif";
       ctx.textAlign = "center";
@@ -591,67 +592,63 @@
 
   function update(dt) {
     elapsed += dt;
-
     if (mode === "playing") {
       state.cycleTimer += dt;
       cycleFill.style.width = `${Math.min(100, (state.cycleTimer / CYCLE_DURATION) * 100)}%`;
-      if (state.cycleTimer >= CYCLE_DURATION) {
-        advanceCycle();
-      }
+      if (state.cycleTimer >= CYCLE_DURATION) advanceCycle();
     }
-
     state.factions.forEach((f) => {
       if (f.pulse > 0) f.pulse = Math.max(0, f.pulse - dt * 2.5);
     });
-
     for (let i = state.convoys.length - 1; i >= 0; i--) {
-      const c = state.convoys[i];
-      c.t += dt / c.duration;
-      if (c.t >= 1) state.convoys.splice(i, 1);
+      state.convoys[i].t += dt / state.convoys[i].duration;
+      if (state.convoys[i].t >= 1) state.convoys.splice(i, 1);
     }
-
     for (let i = state.popups.length - 1; i >= 0; i--) {
       const p = state.popups[i];
       p.life -= dt;
-      p.y -= dt * 26;
+      p.y -= dt * 24;
       if (p.life <= 0) state.popups.splice(i, 1);
     }
   }
 
   function render() {
     drawBackground();
-    const hub = hubPosition();
-    drawLanes(hub);
+    drawLanes();
     drawConvoys();
-
-    // Central Player Hub
-    drawNode(hub.x, hub.y, 34, "#38bdf8", "Meridian Hub", `${state.credits} CR`, mode === "playing");
-
-    // Faction Hubs
+    drawNode(HUB_POS.x, HUB_POS.y, 32, "#38bdf8", "Meridian Hub", `${state.credits} CR`, mode === "playing");
     state.factions.forEach((f) => {
       const selected = mode === "playing" && f.id === state.selectedFaction;
-      const r = 28 + f.pulse * 5;
-      drawNode(f.x, f.y, r, f.color, f.short, `Trust ${f.trust}`, selected, f.trust);
+      drawNode(f.x, f.y, 26 + f.pulse * 4, f.color, f.short, `Trust ${f.trust}`, selected, f.trust);
     });
-
     drawPopups();
+    drawCornerMarkers();
   }
 
-  // Single requestAnimationFrame loop
   function loop(timestamp) {
     if (!lastTime) lastTime = timestamp;
     const dt = Math.min(0.05, (timestamp - lastTime) / 1000);
     lastTime = timestamp;
-
     update(dt);
     render();
     requestAnimationFrame(loop);
   }
 
-  // Init
+  // Expose a quick read-only helper for checking corner mapping
+  window.G0625_checkCorners = () => {
+    const r = canvas.getBoundingClientRect();
+    return {
+      rect: { width: Math.round(r.width), height: Math.round(r.height) },
+      topLeft: toLogicalCoords(r.left, r.top),
+      topRight: toLogicalCoords(r.right, r.top),
+      bottomLeft: toLogicalCoords(r.left, r.bottom),
+      bottomRight: toLogicalCoords(r.right, r.bottom)
+    };
+  };
+
   state.factions = createFactions();
   rollForecast();
   initStars();
-  resize();
+  setupCanvas();
   requestAnimationFrame(loop);
 })();

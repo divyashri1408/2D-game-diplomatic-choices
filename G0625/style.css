@@ -1,7 +1,8 @@
 :root {
-  --bg: #08101c;
-  --panel: rgba(11, 22, 38, 0.88);
-  --border: rgba(120, 175, 230, 0.22);
+  --bg: #050b14;
+  --bar-bg: #0b1626;
+  --panel-bg: rgba(9, 19, 34, 0.94);
+  --border: rgba(120, 175, 230, 0.24);
   --text: #e6f0ff;
   --muted: #8ea6c7;
   --gold: #f6c453;
@@ -10,7 +11,6 @@
   --silk: #c084fc;
   --intel: #38bdf8;
   --accent: #38bdf8;
-  --danger: #f87171;
 }
 
 * {
@@ -30,77 +30,66 @@ body {
   user-select: none;
 }
 
-#app {
-  position: relative;
+#shell {
   width: 100vw;
   height: 100vh;
-}
-
-#gameCanvas {
-  display: block;
-  width: 100%;
-  height: 100%;
+  display: grid;
+  grid-template-rows: 52px minmax(0, 1fr) 40px;
+  gap: 8px;
+  padding: 8px 10px;
 }
 
 .hidden {
   display: none !important;
 }
 
-.hud {
-  position: absolute;
-  background: var(--panel);
+/* Reserved top and bottom bars */
+.bar {
+  background: var(--bar-bg);
   border: 1px solid var(--border);
-  backdrop-filter: blur(10px);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-}
-
-/* Top bar */
-#hudTop {
-  top: 12px;
-  left: 12px;
-  right: 12px;
-  height: 54px;
-  border-radius: 12px;
+  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 16px;
-  gap: 14px;
+  padding: 0 12px;
+  gap: 10px;
+  min-width: 0;
 }
 
-.hud-group {
+.bar-group {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
 }
 
 .brand {
   font-weight: 800;
+  font-size: 13px;
   letter-spacing: 0.08em;
-  font-size: 14px;
   color: var(--accent);
+  white-space: nowrap;
 }
 
 .brand span {
   color: var(--text);
-  margin-left: 4px;
+  margin-left: 3px;
 }
 
 .stat {
   display: flex;
   flex-direction: column;
-  line-height: 1.1;
+  line-height: 1.05;
 }
 
 .label {
-  font-size: 10px;
+  font-size: 9px;
   letter-spacing: 0.08em;
   color: var(--muted);
   font-weight: 700;
 }
 
 .value {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
 }
 
@@ -109,24 +98,24 @@ body {
 }
 
 .inventory {
-  gap: 12px;
+  gap: 6px;
 }
 
 .inv-item {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 8px;
-  padding: 5px 10px;
+  border-radius: 7px;
+  padding: 4px 8px;
+  font-size: 12px;
 }
 
-.inv-label {
-  font-size: 10px;
+.inv-item span {
   color: var(--muted);
   font-weight: 700;
-  letter-spacing: 0.05em;
+  font-size: 10px;
 }
 
 .dot {
@@ -144,12 +133,12 @@ body {
 .goal-wrap {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  width: 126px;
+  gap: 3px;
+  width: 96px;
 }
 
 .goal-bar {
-  height: 7px;
+  height: 6px;
   border-radius: 99px;
   background: rgba(255, 255, 255, 0.1);
   overflow: hidden;
@@ -162,13 +151,47 @@ body {
   transition: width 0.25s ease;
 }
 
-/* Side trade panel */
+/* Fitted 960x540 playfield stage */
+#stageWrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+}
+
+#stage {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+  background: #060d18;
+}
+
+#gameCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Docked trade panel inside the 16:9 stage (right 31% of playfield) */
 #tradePanel {
-  top: 78px;
-  right: 12px;
-  bottom: 56px;
-  width: 300px;
-  border-radius: 12px;
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  bottom: 10px;
+  width: 31%;
+  min-width: 215px;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -184,11 +207,10 @@ body {
   background: transparent;
   border: none;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
-  padding: 10px 4px;
+  padding: 8px 4px;
   cursor: pointer;
-  transition: 0.15s;
 }
 
 .tab:hover {
@@ -198,15 +220,15 @@ body {
 
 .tab.active {
   color: var(--text);
-  background: rgba(56, 189, 248, 0.15);
+  background: rgba(56, 189, 248, 0.16);
   box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 .panel-body {
-  padding: 12px;
+  padding: 9px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   flex: 1;
   overflow-y: auto;
 }
@@ -215,17 +237,17 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 8px;
+  gap: 6px;
 }
 
 #factionName {
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 700;
 }
 
 .muted {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 10px;
   margin-top: 2px;
 }
 
@@ -233,18 +255,18 @@ body {
   text-align: right;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 4px 8px;
+  border-radius: 7px;
+  padding: 3px 7px;
 }
 
 .intel-box {
   background: rgba(56, 189, 248, 0.08);
   border: 1px solid rgba(56, 189, 248, 0.25);
-  border-radius: 10px;
-  padding: 10px;
+  border-radius: 8px;
+  padding: 7px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
 }
 
 .intel-header {
@@ -258,44 +280,31 @@ body {
   font-weight: 800;
   padding: 2px 6px;
   border-radius: 99px;
-  letter-spacing: 0.06em;
 }
 
-.tag.unknown {
-  background: rgba(248, 113, 113, 0.2);
-  color: #fca5a5;
-}
-
-.tag.known {
-  background: rgba(105, 216, 143, 0.2);
-  color: #86efac;
-}
+.tag.unknown { background: rgba(248, 113, 113, 0.2); color: #fca5a5; }
+.tag.known { background: rgba(105, 216, 143, 0.2); color: #86efac; }
 
 .intel-text {
-  font-size: 12px;
-  line-height: 1.35;
+  font-size: 11px;
+  line-height: 1.3;
   color: #dbeafe;
 }
 
 .intel-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px;
+  gap: 5px;
 }
 
 .btn-action {
   border: none;
-  border-radius: 7px;
-  padding: 7px 6px;
-  font-size: 11px;
+  border-radius: 6px;
+  padding: 5px 4px;
+  font-size: 10px;
   font-weight: 700;
   cursor: pointer;
   color: #071220;
-  transition: transform 0.08s ease, opacity 0.15s;
-}
-
-.btn-action:active {
-  transform: scale(0.97);
 }
 
 .btn-action:disabled {
@@ -309,54 +318,53 @@ body {
 .market-section {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 
 .market-head {
   display: grid;
-  grid-template-columns: 1fr 56px 96px;
-  font-size: 10px;
+  grid-template-columns: 1fr 44px 84px;
+  font-size: 9px;
   font-weight: 700;
-  letter-spacing: 0.06em;
   color: var(--muted);
-  padding: 0 4px;
+  padding: 0 3px;
 }
 
 .trade-row {
   display: grid;
-  grid-template-columns: 1fr 56px 96px;
+  grid-template-columns: 1fr 44px 84px;
   align-items: center;
   background: rgba(255, 255, 255, 0.035);
   border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 8px;
-  padding: 7px 8px;
+  border-radius: 7px;
+  padding: 5px 6px;
 }
 
 .good-name {
   display: flex;
   align-items: center;
-  gap: 7px;
-  font-size: 13px;
+  gap: 5px;
+  font-size: 12px;
   font-weight: 600;
 }
 
 .price {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--gold);
 }
 
 .trade-btns {
   display: flex;
-  gap: 5px;
+  gap: 4px;
   justify-content: flex-end;
 }
 
 .btn-mini {
   border: none;
-  border-radius: 6px;
-  padding: 5px 9px;
-  font-size: 11px;
+  border-radius: 5px;
+  padding: 4px 7px;
+  font-size: 10px;
   font-weight: 700;
   cursor: pointer;
 }
@@ -373,64 +381,68 @@ body {
   border: 1px solid rgba(105, 216, 143, 0.35);
 }
 
-.btn-mini:hover {
-  filter: brightness(1.15);
-}
-
 .event-log {
   margin-top: auto;
-  background: rgba(0, 0, 0, 0.25);
+  background: rgba(0, 0, 0, 0.28);
   border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 8px;
-  padding: 8px;
-  font-size: 11px;
+  border-radius: 7px;
+  padding: 6px;
+  font-size: 10px;
   color: var(--muted);
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  max-height: 92px;
+  gap: 3px;
+  max-height: 76px;
   overflow-y: auto;
-}
-
-.log-entry {
-  line-height: 1.3;
 }
 
 .log-entry.good { color: #86efac; }
 .log-entry.warn { color: #fcd34d; }
 .log-entry.info { color: #7dd3fc; }
 
-/* Bottom ticker */
-#tickerBar {
-  left: 12px;
-  right: 12px;
-  bottom: 12px;
-  height: 34px;
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  padding: 0 14px;
-  gap: 10px;
-  font-size: 12px;
+/* Bottom instructions bar */
+.bottom-bar {
+  font-size: 11px;
 }
 
-.ticker-label {
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  color: var(--accent);
-}
-
-#forecastText {
-  color: #dbeafe;
+.instructions {
+  color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  flex: 1;
+}
+
+.instructions strong {
+  color: var(--text);
+}
+
+.footer-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.forecast {
+  color: #bae6fd;
+  max-width: 240px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.coords {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+  color: var(--gold);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 2px 6px;
 }
 
 .cycle-timer-wrap {
-  width: 90px;
+  width: 68px;
   height: 6px;
   border-radius: 99px;
   background: rgba(255, 255, 255, 0.1);
@@ -449,34 +461,28 @@ body {
   background: linear-gradient(135deg, #38bdf8, #2563eb);
   color: #fff;
   border: none;
-  border-radius: 10px;
-  padding: 12px 28px;
-  font-size: 15px;
+  border-radius: 9px;
+  padding: 10px 24px;
+  font-size: 14px;
   font-weight: 800;
-  letter-spacing: 0.04em;
   cursor: pointer;
-  box-shadow: 0 8px 24px rgba(37, 99, 235, 0.45);
-  transition: transform 0.12s ease, filter 0.15s;
-}
-
-.btn-primary:hover {
-  filter: brightness(1.1);
-}
-
-.btn-primary:active {
-  transform: scale(0.97);
 }
 
 .btn-secondary {
   background: rgba(255, 255, 255, 0.08);
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 7px 12px;
+  border-radius: 7px;
+  padding: 6px 10px;
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.04em;
   cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-retry {
+  border-color: rgba(246, 196, 83, 0.45);
+  color: var(--gold);
 }
 
 .btn-secondary:hover {
@@ -487,49 +493,47 @@ body {
 .overlay {
   position: absolute;
   inset: 0;
-  background: radial-gradient(circle at center, rgba(10, 22, 40, 0.72), rgba(5, 10, 19, 0.9));
+  background: radial-gradient(circle at center, rgba(10, 22, 40, 0.72), rgba(5, 10, 19, 0.92));
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: 16px;
   z-index: 10;
 }
 
 .modal {
-  max-width: 480px;
+  max-width: 440px;
   width: 100%;
-  background: rgba(11, 22, 38, 0.95);
-  border: 1px solid rgba(56, 189, 248, 0.32);
-  border-radius: 16px;
-  padding: 28px 30px;
+  background: rgba(11, 22, 38, 0.96);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 14px;
+  padding: 24px 26px;
   text-align: center;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
 }
 
 .badge {
   display: inline-block;
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 800;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   color: var(--accent);
   background: rgba(56, 189, 248, 0.12);
   border: 1px solid rgba(56, 189, 248, 0.28);
-  padding: 4px 10px;
+  padding: 3px 9px;
   border-radius: 99px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 
 .modal h1 {
-  font-size: 30px;
-  margin-bottom: 10px;
-  letter-spacing: 0.02em;
+  font-size: 26px;
+  margin-bottom: 8px;
 }
 
 .modal p {
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 1.45;
   color: var(--muted);
-  margin-bottom: 20px;
+  margin-bottom: 16px;
 }
 
 .modal strong {
@@ -540,27 +544,24 @@ body {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 8px;
-  margin-bottom: 20px;
+  margin-bottom: 16px;
 }
 
 .stat-card {
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 10px;
-  padding: 10px 6px;
+  border-radius: 8px;
+  padding: 8px 6px;
 }
 
 .stat-card .label {
   display: block;
-  margin-bottom: 4px;
+  margin-bottom: 3px;
 }
 
 @media (max-width: 820px) {
-  #tradePanel {
-    width: 245px;
-  }
-  .inv-label,
-  .goal-wrap {
+  .goal-wrap,
+  .forecast {
     display: none;
   }
 }
