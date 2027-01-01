@@ -388,15 +388,32 @@
   function checkEndCondition() {
     const allTrusted = state.factions.every((f) => f.trust >= GOAL_TRUST);
     if (state.credits >= GOAL_CREDITS) {
-      endGame("Victory — Merchant Sovereign!", `Reached ${state.credits} Credits in Cycle ${state.cycle}.`);
+      endGame(
+        "Victory — Merchant Sovereign!",
+        `Win reason: Reached ${state.credits} / ${GOAL_CREDITS} Credits in Cycle ${state.cycle}.`
+      );
       return true;
     }
     if (allTrusted) {
-      endGame("Victory — Grand Accord!", `All factions reached ${GOAL_TRUST}+ Trust by Cycle ${state.cycle}.`);
+      endGame(
+        "Victory — Grand Accord!",
+        `Win reason: All three factions reached ${GOAL_TRUST}+ Trust by Cycle ${state.cycle}.`
+      );
+      return true;
+    }
+    const noGoods = state.goods.grain === 0 && state.goods.ore === 0 && state.goods.silk === 0;
+    if (state.credits < 10 && noGoods && state.intel === 0) {
+      endGame(
+        "Defeat — Guild Bankrupt",
+        "Failure reason: Out of credits, trade goods, and Intel with no legal moves remaining."
+      );
       return true;
     }
     if (state.cycle > MAX_CYCLES) {
-      endGame("Cycle 12 Ended", `Treasury: ${state.credits} CR. Reach ${GOAL_CREDITS} CR or ${GOAL_TRUST}+ Trust to win.`);
+      endGame(
+        "Defeat — Cycle Limit Reached",
+        `Failure reason: Cycle ${MAX_CYCLES} ended with ${state.credits} CR (goal: ${GOAL_CREDITS} CR or ${GOAL_TRUST}+ Trust with all factions).`
+      );
       return true;
     }
     return false;
@@ -466,6 +483,7 @@
 
   function startGame() {
     mode = "playing";
+    heldKeys.clear();
     state.cycle = 1;
     state.cycleTimer = 0;
     state.runElapsed = 0;
@@ -480,6 +498,8 @@
     state.cycleSharedIntel = false;
     state.tutorialStep = 0;
     state.hazardsActive = false;
+    state.pendingTx = null;
+    state.lastAction = null;
     state.factions = createFactions();
     interactiveObjects = cloneInteractiveObjects();
     state.convoys = [];
