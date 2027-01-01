@@ -52,16 +52,147 @@
   const GOODS = ["grain", "ore", "silk"];
   const BASE_PRICES = { grain: 20, ore: 38, silk: 62 };
 
-  // Logical map layout (left 66% of the 960x540 playfield)
-  const HUB_POS = { x: 325, y: 274 };
-
-  // Low-contrast background island silhouettes (purely scenic)
   const ISLANDS = [
     { x: 115, y: 120, rx: 92, ry: 52 },
     { x: 138, y: 418, rx: 105, ry: 56 },
     { x: 522, y: 348, rx: 95, ry: 58 },
     { x: 332, y: 276, rx: 68, ry: 44 }
   ];
+
+  // Canonical blueprint for every interactive object on the 960x540 playfield.
+  // Each part defines: id, kind, label, position {x,y}, shape, state, and reset values.
+  const OBJECT_RESET_VALUES = [
+    {
+      id: "meridian",
+      kind: "hub",
+      label: "Meridian Hub",
+      position: { x: 325, y: 274 },
+      shape: { type: "circle", radius: 32 },
+      state: "idle",
+      color: "#38bdf8"
+    },
+    {
+      id: "ironclad",
+      kind: "faction",
+      factionId: 0,
+      label: "Ironclad",
+      position: { x: 155, y: 132 },
+      shape: { type: "circle", radius: 26 },
+      state: "idle",
+      color: "#ff9b54"
+    },
+    {
+      id: "aurelia",
+      kind: "faction",
+      factionId: 1,
+      label: "Aurelia",
+      position: { x: 148, y: 412 },
+      shape: { type: "circle", radius: 26 },
+      state: "idle",
+      color: "#4ade80"
+    },
+    {
+      id: "vesper",
+      kind: "faction",
+      factionId: 2,
+      label: "Vesper",
+      position: { x: 520, y: 346 },
+      shape: { type: "circle", radius: 26 },
+      state: "idle",
+      color: "#c084fc"
+    },
+    {
+      id: "dispatch_goods",
+      kind: "action",
+      label: "Trade Goods",
+      position: { x: 422, y: 92 },
+      shape: { type: "rect", w: 118, h: 36 },
+      state: "idle",
+      color: "#f6c453"
+    },
+    {
+      id: "dispatch_intel",
+      kind: "action",
+      label: "Share Intel",
+      position: { x: 422, y: 140 },
+      shape: { type: "rect", w: 118, h: 36 },
+      state: "idle",
+      color: "#38bdf8"
+    }
+  ];
+
+  let interactiveObjects = [];
+
+  function cloneInteractiveObjects() {
+    return OBJECT_RESET_VALUES.map((obj) => ({
+      ...obj,
+      position: { ...obj.position },
+      shape: { ...obj.shape },
+      reset: {
+        position: { ...obj.position },
+        shape: { ...obj.shape },
+        state: obj.state
+      }
+    }));
+  }
+
+  function getObj(id) {
+    return interactiveObjects.find((o) => o.id === id);
+  }
+
+  function hitTestObject(obj, px, py) {
+    if (obj.shape.type === "circle") {
+      const dx = px - obj.position.x;
+      const dy = py - obj.position.y;
+      const r = obj.shape.radius + 14;
+      return dx * dx + dy * dy <= r * r;
+    }
+    const { x, y } = obj.position;
+    const { w, h } = obj.shape;
+    return px >= x && px <= x + w && py >= y && py <= y + h;
+  }
+
+  function syncObjectStates() {
+    state.factions.forEach((f) => {
+      const obj = getObj(f.short.toLowerCase());
+      if (!obj) return;
+      if (f.trust >= GOAL_TRUST || f.accordDone) {
+        obj.state = "completed";
+      } else if (mode === "playing" && state.selectedFaction === f.id) {
+        obj.state = "selected";
+      } else {
+        obj.state = "idle";
+      }
+    });
+
+    const hub = getObj("meridian");
+    if (hub) {
+      hub.state =
+        state.credits >= GOAL_CREDITS
+          ? "completed"
+          : mode === "playing"
+          ? "selected"
+          : "idle";
+    }
+
+    const goodsBtn = getObj("dispatch_goods");
+    if (goodsBtn) {
+      goodsBtn.state = state.cycleTradedGoods
+        ? "completed"
+        : state.tutorialStep === 2
+        ? "selected"
+        : "idle";
+    }
+
+    const intelBtn = getObj("dispatch_intel");
+    if (intelBtn) {
+      intelBtn.state = state.cycleSharedIntel
+        ? "completed"
+        : state.tutorialStep === 1
+        ? "selected"
+        : "idle";
+    }
+  }
 
   let lastTime = 0;
   let elapsed = 0;
@@ -75,11 +206,8 @@
     intel: 2,
     selectedFaction: 0,
     tradesCompleted: 0,
-    // Structured tutorial challenge:
-    // 0: Click Ironclad node to open diplomatic channel (first hint)
-    // 1: Share Intel with Ironclad
-    // 2: Sell Ore to Ironclad
-    // 3: Complete — hazards become active
+    cycleTradedGoods: false,
+    cycleSharedIntel: false,
     tutorialStep: 0,
     hazardsActive: false,
     factions: [],
@@ -100,6 +228,7 @@
         favorite: "ore",
         trust: 40,
         intelKnown: false,
+        accordDone: false,
         prices: { grain: 20, ore: 46, silk: 60 },
         secret: "",
         x: 155,
@@ -115,6 +244,7 @@
         favorite: "grain",
         trust: 40,
         intelKnown: false,
+        accordDone: false,
         prices: { grain: 26, ore: 35, silk: 58 },
         secret: "",
         x: 148,
@@ -130,6 +260,7 @@
         favorite: "silk",
         trust: 40,
         intelKnown: false,
+        accordDone: false,
         prices: { grain: 19, ore: 37, silk: 74 },
         secret: "",
         x: 520,
@@ -215,11 +346,12 @@
   }
 
   function spawnConvoy(faction, outbound, color) {
+    const hub = getObj("meridian").position;
     state.convoys.push({
-      sx: outbound ? HUB_POS.x : faction.x,
-      sy: outbound ? HUB_POS.y : faction.y,
-      tx: outbound ? faction.x : HUB_POS.x,
-      ty: outbound ? faction.y : HUB_POS.y,
+      sx: outbound ? hub.x : faction.x,
+      sy: outbound ? hub.y : faction.y,
+      tx: outbound ? faction.x : hub.x,
+      ty: outbound ? faction.y : hub.y,
       t: 0,
       duration: 0.85,
       color
@@ -272,6 +404,7 @@
       )}</span></div>
     `;
     startBtn.textContent = "Play Again";
+    syncObjectStates();
   }
 
   function startGame() {
@@ -283,9 +416,12 @@
     state.intel = 2;
     state.selectedFaction = 0;
     state.tradesCompleted = 0;
+    state.cycleTradedGoods = false;
+    state.cycleSharedIntel = false;
     state.tutorialStep = 0;
     state.hazardsActive = false;
     state.factions = createFactions();
+    interactiveObjects = cloneInteractiveObjects();
     state.convoys = [];
     state.popups = [];
     eventLog.innerHTML = "";
@@ -304,11 +440,12 @@
     if (mode !== "playing") return;
     state.cycle += 1;
     state.cycleTimer = 0;
+    state.cycleTradedGoods = false;
+    state.cycleSharedIntel = false;
     if (checkEndCondition()) return;
     if (state.cycle % 2 === 1) state.intel += 1;
     applyMarketCycle();
 
-    // Hazards remain inactive during the tutorial
     if (state.hazardsActive && Math.random() < 0.35) {
       const target = state.factions[Math.floor(Math.random() * state.factions.length)];
       target.prices[target.favorite] = Math.round(target.prices[target.favorite] * 1.2);
@@ -335,6 +472,7 @@
       state.credits -= buyPrice;
       state.goods[good] += 1;
       state.tradesCompleted += 1;
+      state.cycleTradedGoods = true;
       f.trust = Math.min(100, f.trust + 2);
       f.pulse = 1;
       spawnConvoy(f, false, good === "grain" ? "#4ade80" : good === "ore" ? "#ff9b54" : "#c084fc");
@@ -348,8 +486,10 @@
       state.goods[good] -= 1;
       state.credits += sellPrice;
       state.tradesCompleted += 1;
+      state.cycleTradedGoods = true;
       const trustGain = good === f.favorite ? 5 : 3;
       f.trust = Math.min(100, f.trust + trustGain);
+      if (f.trust >= GOAL_TRUST) f.accordDone = true;
       f.pulse = 1;
       spawnConvoy(f, true, "#f6c453");
       spawnPopup(f.x, f.y - 34, `+${sellPrice} CR`, "#f6c453");
@@ -388,7 +528,9 @@
     state.intel -= 1;
     f.intelKnown = true;
     f.trust = Math.min(100, f.trust + 15);
+    if (f.trust >= GOAL_TRUST) f.accordDone = true;
     state.credits += 20;
+    state.cycleSharedIntel = true;
     f.pulse = 1;
     spawnConvoy(f, true, "#38bdf8");
     spawnPopup(f.x, f.y - 34, "+15 TRUST / +20 CR", "#86efac");
@@ -399,6 +541,7 @@
   }
 
   function syncUI() {
+    syncObjectStates();
     const f = state.factions[state.selectedFaction];
     if (!f) return;
 
@@ -427,7 +570,6 @@
     buyIntelBtn.disabled = state.credits < 45;
     shareIntelBtn.disabled = state.intel <= 0;
 
-    // Highlight active tutorial button
     shareIntelBtn.classList.toggle("hint-pulse", mode === "playing" && state.tutorialStep === 1);
     if (sellOreBtn) {
       sellOreBtn.classList.toggle("hint-pulse", mode === "playing" && state.tutorialStep === 2);
@@ -460,14 +602,23 @@
     const p = toLogicalCoords(e.clientX, e.clientY);
     pointerReadout.textContent = `PTR (${Math.round(p.x)}, ${Math.round(p.y)})`;
     if (mode !== "playing") return;
-    for (const f of state.factions) {
-      const dx = p.x - f.x;
-      const dy = p.y - f.y;
-      if (dx * dx + dy * dy <= 44 * 44) {
-        state.selectedFaction = f.id;
-        f.pulse = 0.85;
-        if (f.id === 0) advanceTutorial(0);
+
+    for (const obj of interactiveObjects) {
+      if (!hitTestObject(obj, p.x, p.y)) continue;
+      if (obj.kind === "faction") {
+        state.selectedFaction = obj.factionId;
+        state.factions[obj.factionId].pulse = 0.85;
+        if (obj.factionId === 0) advanceTutorial(0);
         syncUI();
+        break;
+      }
+      if (obj.id === "dispatch_goods") {
+        const f = state.factions[state.selectedFaction];
+        tradeGood(f.favorite, "sell");
+        break;
+      }
+      if (obj.id === "dispatch_intel") {
+        shareIntel();
         break;
       }
     }
@@ -493,7 +644,7 @@
 
   window.addEventListener("resize", setupCanvas);
 
-  // Low-contrast diplomatic sea & archipelago background
+  // Drawing helpers
   function drawBackground() {
     const grad = ctx.createRadialGradient(325, 274, 40, 400, 270, 680);
     grad.addColorStop(0, "#0f2033");
@@ -501,25 +652,14 @@
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
 
-    // Subtle diplomatic treaty rings centered on Meridian Hub
     ctx.strokeStyle = "rgba(125, 165, 210, 0.06)";
     ctx.lineWidth = 1;
     [95, 180, 260].forEach((r) => {
       ctx.beginPath();
-      ctx.arc(HUB_POS.x, HUB_POS.y, r, 0, Math.PI * 2);
+      ctx.arc(325, 274, r, 0, Math.PI * 2);
       ctx.stroke();
     });
 
-    // Low-contrast compass rose
-    ctx.strokeStyle = "rgba(125, 165, 210, 0.05)";
-    ctx.beginPath();
-    ctx.moveTo(HUB_POS.x - 280, HUB_POS.y);
-    ctx.lineTo(HUB_POS.x + 280, HUB_POS.y);
-    ctx.moveTo(HUB_POS.x, HUB_POS.y - 220);
-    ctx.lineTo(HUB_POS.x, HUB_POS.y + 220);
-    ctx.stroke();
-
-    // Soft island silhouettes (muted so foreground nodes pop with contrast)
     ISLANDS.forEach((isl) => {
       ctx.fillStyle = "rgba(22, 38, 58, 0.55)";
       ctx.beginPath();
@@ -527,7 +667,6 @@
       ctx.fill();
     });
 
-    // Subtle divider for reserved trade panel area
     ctx.strokeStyle = "rgba(56, 189, 248, 0.14)";
     ctx.setLineDash([4, 6]);
     ctx.beginPath();
@@ -536,7 +675,6 @@
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Ambient background stars
     state.stars.forEach((s) => {
       const alpha = s.a + Math.sin(elapsed * s.speed + s.x * 0.02) * 0.06;
       ctx.fillStyle = `rgba(186, 230, 253, ${Math.max(0.04, alpha)})`;
@@ -568,80 +706,148 @@
   }
 
   function drawLanes() {
+    const hub = getObj("meridian").position;
     state.factions.forEach((f) => {
-      const selected = mode === "playing" && f.id === state.selectedFaction;
+      const obj = getObj(f.short.toLowerCase());
+      const st = obj ? obj.state : "idle";
       ctx.save();
       ctx.beginPath();
-      ctx.moveTo(HUB_POS.x, HUB_POS.y);
+      ctx.moveTo(hub.x, hub.y);
       ctx.lineTo(f.x, f.y);
-      ctx.strokeStyle = selected ? f.color : "rgba(180, 210, 245, 0.34)";
-      ctx.lineWidth = selected ? 3.2 : 2;
+      ctx.strokeStyle =
+        st === "completed"
+          ? "#4ade80"
+          : st === "selected"
+          ? f.color
+          : "rgba(180, 210, 245, 0.3)";
+      ctx.lineWidth = st === "selected" ? 3.2 : 2;
       ctx.setLineDash([8, 7]);
-      ctx.lineDashOffset = -elapsed * (selected ? 26 : 12);
+      ctx.lineDashOffset = -elapsed * (st === "selected" ? 26 : 12);
       ctx.stroke();
       ctx.restore();
     });
   }
 
-  // High-contrast interactive embassy / hub nodes
-  function drawNode(x, y, radius, color, title, sub, selected, trust) {
-    // High-contrast shadow plate
+  // Distinct visual rendering for idle, selected, and completed circle nodes
+  function drawCircleObject(obj, subText, trust, pulseOffset = 0) {
+    const { x, y } = obj.position;
+    const r = obj.shape.radius + pulseOffset;
+    const st = obj.state;
+
+    // Shadow plate
     ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
     ctx.beginPath();
-    ctx.arc(x, y + 4, radius + 3, 0, Math.PI * 2);
+    ctx.arc(x, y + 4, r + 3, 0, Math.PI * 2);
     ctx.fill();
+
+    // Selected halo
+    if (st === "selected") {
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, r + 13 + Math.sin(elapsed * 5) * 2, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Completed golden ring
+    if (st === "completed") {
+      ctx.strokeStyle = "#4ade80";
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(x, y, r + 12, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     // Trust arc
     if (typeof trust === "number") {
       ctx.beginPath();
-      ctx.arc(x, y, radius + 8, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * trust) / 100);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 4;
+      ctx.arc(x, y, r + 7, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * trust) / 100);
+      ctx.strokeStyle = obj.color;
+      ctx.lineWidth = 3.5;
       ctx.stroke();
     }
 
-    // Crisp outer rim
-    ctx.fillStyle = "#102238";
-    ctx.strokeStyle = selected ? "#ffffff" : color;
-    ctx.lineWidth = selected ? 3.5 : 2.8;
+    // Node body
+    ctx.fillStyle = st === "completed" ? "#102e26" : st === "selected" ? "#163050" : "#0e1c2f";
+    ctx.strokeStyle = st === "selected" ? "#ffffff" : st === "completed" ? "#4ade80" : obj.color;
+    ctx.lineWidth = st === "selected" ? 3.5 : 2.6;
     ctx.beginPath();
-    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Inner bright crest dot
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(x, y, 7, 0, Math.PI * 2);
-    ctx.fill();
+    // Inner emblem or completed checkmark
+    if (st === "completed") {
+      ctx.fillStyle = "#4ade80";
+      ctx.font = "800 18px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("✓", x, y + 6);
+    } else {
+      ctx.fillStyle = obj.color;
+      ctx.beginPath();
+      ctx.arc(x, y, st === "selected" ? 8 : 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
-    // Labels with subtle dark backing for contrast
     ctx.font = "700 13px 'Segoe UI', system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.fillStyle = "#f8fafc";
-    ctx.fillText(title, x, y + radius + 22);
+    ctx.fillText(obj.label, x, y + r + 22);
 
     ctx.font = "600 11px 'Segoe UI', system-ui, sans-serif";
-    ctx.fillStyle = "#cbd5e1";
-    ctx.fillText(sub, x, y + radius + 36);
+    ctx.fillStyle = st === "completed" ? "#86efac" : "#cbd5e1";
+    ctx.fillText(st === "completed" ? "ACCORD DONE" : subText, x, y + r + 36);
   }
 
-  // First-interaction hint directly on canvas; disappears automatically after success
+  // Distinct visual rendering for idle, selected, and completed rect action objects
+  function drawRectActionObject(obj) {
+    const { x, y } = obj.position;
+    const { w, h } = obj.shape;
+    const st = obj.state;
+
+    ctx.save();
+    ctx.fillStyle =
+      st === "completed"
+        ? "rgba(22, 65, 48, 0.92)"
+        : st === "selected"
+        ? "rgba(26, 48, 78, 0.96)"
+        : "rgba(11, 22, 38, 0.88)";
+    ctx.strokeStyle =
+      st === "completed"
+        ? "#4ade80"
+        : st === "selected"
+        ? "#f6c453"
+        : "rgba(148, 197, 255, 0.45)";
+    ctx.lineWidth = st === "selected" ? 2.5 : 1.5;
+
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = st === "completed" ? "#86efac" : st === "selected" ? "#fde68a" : "#e2e8f0";
+    ctx.font = "700 11px 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    const prefix = st === "completed" ? "✓ " : st === "selected" ? "► " : "";
+    ctx.fillText(`${prefix}${obj.label}`, x + w / 2, y + 22);
+    ctx.restore();
+  }
+
   function drawTutorialHint() {
     if (mode !== "playing" || state.tutorialStep !== 0) return;
-    const f = state.factions[0];
+    const f = getObj("ironclad");
+    const { x, y } = f.position;
     const pulse = 1 + Math.sin(elapsed * 5) * 0.14;
 
     ctx.save();
     ctx.strokeStyle = "#f6c453";
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.arc(f.x, f.y, 40 * pulse, 0, Math.PI * 2);
+    ctx.arc(x, y, 42 * pulse, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Short hint pill
-    const bx = f.x + 48;
-    const by = f.y - 16;
+    const bx = x + 46;
+    const by = y - 16;
     ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
     ctx.strokeStyle = "#f6c453";
     ctx.lineWidth = 1.5;
@@ -685,7 +891,6 @@
 
   function update(dt) {
     elapsed += dt;
-    // Keep auto-cycle paused during tutorial so players learn at their own pace
     if (mode === "playing" && state.tutorialStep >= 3) {
       state.cycleTimer += dt;
       cycleFill.style.width = `${Math.min(100, (state.cycleTimer / CYCLE_DURATION) * 100)}%`;
@@ -713,11 +918,20 @@
     drawBackground();
     drawLanes();
     drawConvoys();
-    drawNode(HUB_POS.x, HUB_POS.y, 32, "#38bdf8", "Meridian Hub", `${state.credits} CR`, mode === "playing");
+
+    const hub = getObj("meridian");
+    drawCircleObject(hub, `${state.credits} CR`);
+
     state.factions.forEach((f) => {
-      const selected = mode === "playing" && f.id === state.selectedFaction;
-      drawNode(f.x, f.y, 26 + f.pulse * 4, f.color, f.short, `Trust ${f.trust}`, selected, f.trust);
+      const obj = getObj(f.short.toLowerCase());
+      drawCircleObject(obj, `Trust ${f.trust}`, f.trust, f.pulse * 4);
     });
+
+    if (mode === "playing") {
+      drawRectActionObject(getObj("dispatch_goods"));
+      drawRectActionObject(getObj("dispatch_intel"));
+    }
+
     drawTutorialHint();
     drawPopups();
     drawCornerMarkers();
@@ -732,6 +946,16 @@
     requestAnimationFrame(loop);
   }
 
+  window.G0625_getObjects = () =>
+    interactiveObjects.map((o) => ({
+      id: o.id,
+      kind: o.kind,
+      position: o.position,
+      shape: o.shape,
+      state: o.state,
+      reset: o.reset
+    }));
+
   window.G0625_checkCorners = () => {
     const r = canvas.getBoundingClientRect();
     return {
@@ -744,6 +968,7 @@
   };
 
   state.factions = createFactions();
+  interactiveObjects = cloneInteractiveObjects();
   rollForecast();
   initStars();
   setupCanvas();
