@@ -625,6 +625,17 @@ body {
   margin-bottom: 16px;
 }
 
+.overlay-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.btn-next {
+  background: linear-gradient(135deg, #4ade80, #16a34a);
+}
+
 .stat-card {
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.08);

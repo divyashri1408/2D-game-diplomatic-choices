@@ -13,6 +13,7 @@
   const overlaySubtitle = document.getElementById("overlaySubtitle");
   const overlayStats = document.getElementById("overlayStats");
   const startBtn = document.getElementById("startBtn");
+  const nextLevelBtn = document.getElementById("nextLevelBtn");
   const retryBtn = document.getElementById("retryBtn");
   const tradePanel = document.getElementById("tradePanel");
 
@@ -66,72 +67,120 @@
     { x: 332, y: 276, rx: 68, ry: 44 }
   ];
 
-  // Canonical blueprint for every interactive object on the 960x540 playfield.
-  // Each part defines: id, kind, label, position {x,y}, shape, state, and reset values.
-  const OBJECT_RESET_VALUES = [
-    {
-      id: "meridian",
-      kind: "hub",
-      label: "Meridian Hub",
-      position: { x: 325, y: 274 },
-      shape: { type: "circle", radius: 32 },
-      state: "idle",
-      color: "#38bdf8"
+  // Separate configurations for Level 1 (original) and Level 2 (Contested Straits)
+  const LEVEL_CONFIGS = {
+    1: {
+      level: 1,
+      name: "Meridian Exchange",
+      maxCycles: 12,
+      goalCredits: 1000,
+      goalTrust: 80,
+      startCredits: 300,
+      startGoods: { grain: 8, ore: 5, silk: 3 },
+      startIntel: 2,
+      tutorialEnabled: true,
+      hazardsInitiallyActive: false,
+      hubPos: { x: 325, y: 274 },
+      factionPos: [
+        { x: 155, y: 132 },
+        { x: 148, y: 412 },
+        { x: 520, y: 346 }
+      ],
+      hazardZones: []
     },
-    {
-      id: "ironclad",
-      kind: "faction",
-      factionId: 0,
-      label: "Ironclad",
-      position: { x: 155, y: 132 },
-      shape: { type: "circle", radius: 26 },
-      state: "idle",
-      color: "#ff9b54"
-    },
-    {
-      id: "aurelia",
-      kind: "faction",
-      factionId: 1,
-      label: "Aurelia",
-      position: { x: 148, y: 412 },
-      shape: { type: "circle", radius: 26 },
-      state: "idle",
-      color: "#4ade80"
-    },
-    {
-      id: "vesper",
-      kind: "faction",
-      factionId: 2,
-      label: "Vesper",
-      position: { x: 520, y: 346 },
-      shape: { type: "circle", radius: 26 },
-      state: "idle",
-      color: "#c084fc"
-    },
-    {
-      id: "dispatch_goods",
-      kind: "action",
-      label: "Trade Goods",
-      position: { x: 422, y: 92 },
-      shape: { type: "rect", w: 118, h: 36 },
-      state: "idle",
-      color: "#f6c453"
-    },
-    {
-      id: "dispatch_intel",
-      kind: "action",
-      label: "Share Intel",
-      position: { x: 422, y: 140 },
-      shape: { type: "rect", w: 118, h: 36 },
-      state: "idle",
-      color: "#38bdf8"
+    2: {
+      level: 2,
+      name: "Contested Straits",
+      maxCycles: 14,
+      goalCredits: 1500,
+      goalTrust: 85,
+      startCredits: 320,
+      startGoods: { grain: 7, ore: 6, silk: 4 },
+      startIntel: 2,
+      tutorialEnabled: false,
+      hazardsInitiallyActive: true,
+      hubPos: { x: 318, y: 268 },
+      factionPos: [
+        { x: 142, y: 112 },
+        { x: 162, y: 432 },
+        { x: 536, y: 290 }
+      ],
+      hazardZones: [
+        { id: "embargo", label: "EMBARGO ZONE", baseX: 232, baseY: 186, r: 46, ampX: 28, ampY: 14, speed: 0.7, color: "#ef4444" },
+        { id: "jamming", label: "JAMMING ZONE", baseX: 436, baseY: 326, r: 44, ampX: 22, ampY: 26, speed: 0.9, color: "#f59e0b" }
+      ]
     }
-  ];
+  };
+
+  let currentLevel = 1;
+  let activeConfig = LEVEL_CONFIGS[1];
+
+  function buildLevelObjects(cfg) {
+    return [
+      {
+        id: "meridian",
+        kind: "hub",
+        label: "Meridian Hub",
+        position: { ...cfg.hubPos },
+        shape: { type: "circle", radius: 32 },
+        state: "idle",
+        color: "#38bdf8"
+      },
+      {
+        id: "ironclad",
+        kind: "faction",
+        factionId: 0,
+        label: "Ironclad",
+        position: { ...cfg.factionPos[0] },
+        shape: { type: "circle", radius: 26 },
+        state: "idle",
+        color: "#ff9b54"
+      },
+      {
+        id: "aurelia",
+        kind: "faction",
+        factionId: 1,
+        label: "Aurelia",
+        position: { ...cfg.factionPos[1] },
+        shape: { type: "circle", radius: 26 },
+        state: "idle",
+        color: "#4ade80"
+      },
+      {
+        id: "vesper",
+        kind: "faction",
+        factionId: 2,
+        label: "Vesper",
+        position: { ...cfg.factionPos[2] },
+        shape: { type: "circle", radius: 26 },
+        state: "idle",
+        color: "#c084fc"
+      },
+      {
+        id: "dispatch_goods",
+        kind: "action",
+        label: "Trade Goods",
+        position: { x: 422, y: 92 },
+        shape: { type: "rect", w: 118, h: 36 },
+        state: "idle",
+        color: "#f6c453"
+      },
+      {
+        id: "dispatch_intel",
+        kind: "action",
+        label: "Share Intel",
+        position: { x: 422, y: 140 },
+        shape: { type: "rect", w: 118, h: 36 },
+        state: "idle",
+        color: "#38bdf8"
+      }
+    ];
+  }
 
   let interactiveObjects = [];
 
   function cloneInteractiveObjects() {
-    return OBJECT_RESET_VALUES.map((obj) => ({
+    return buildLevelObjects(activeConfig).map((obj) => ({
       ...obj,
       position: { ...obj.position },
       shape: { ...obj.shape },
@@ -386,18 +435,20 @@
   }
 
   function checkEndCondition() {
-    const allTrusted = state.factions.every((f) => f.trust >= GOAL_TRUST);
-    if (state.credits >= GOAL_CREDITS) {
+    const allTrusted = state.factions.every((f) => f.trust >= activeConfig.goalTrust);
+    if (state.credits >= activeConfig.goalCredits) {
       endGame(
-        "Victory — Merchant Sovereign!",
-        `Win reason: Reached ${state.credits} / ${GOAL_CREDITS} Credits in Cycle ${state.cycle}.`
+        `Level ${currentLevel} Victory — Merchant Sovereign!`,
+        `Win reason: Reached ${state.credits} / ${activeConfig.goalCredits} Credits in Cycle ${state.cycle}.`,
+        true
       );
       return true;
     }
     if (allTrusted) {
       endGame(
-        "Victory — Grand Accord!",
-        `Win reason: All three factions reached ${GOAL_TRUST}+ Trust by Cycle ${state.cycle}.`
+        `Level ${currentLevel} Victory — Grand Accord!`,
+        `Win reason: All three factions reached ${activeConfig.goalTrust}+ Trust by Cycle ${state.cycle}.`,
+        true
       );
       return true;
     }
@@ -405,14 +456,16 @@
     if (state.credits < 10 && noGoods && state.intel === 0) {
       endGame(
         "Defeat — Guild Bankrupt",
-        "Failure reason: Out of credits, trade goods, and Intel with no legal moves remaining."
+        "Failure reason: Out of credits, trade goods, and Intel with no legal moves remaining.",
+        false
       );
       return true;
     }
-    if (state.cycle > MAX_CYCLES) {
+    if (state.cycle > activeConfig.maxCycles) {
       endGame(
         "Defeat — Cycle Limit Reached",
-        `Failure reason: Cycle ${MAX_CYCLES} ended with ${state.credits} CR (goal: ${GOAL_CREDITS} CR or ${GOAL_TRUST}+ Trust with all factions).`
+        `Failure reason: Cycle ${activeConfig.maxCycles} ended with ${state.credits} CR (goal: ${activeConfig.goalCredits} CR or ${activeConfig.goalTrust}+ Trust with all factions).`,
+        false
       );
       return true;
     }
@@ -448,21 +501,21 @@
     lvl1Score.textContent = shownScore;
 
     if (isDone) {
-      lvl1Badge.textContent = "LVL 1 • COMPLETE";
-      lvl1Progress.textContent = `${state.credits} / ${GOAL_CREDITS} CR`;
-      lvl1Fill.style.width = `${Math.min(100, (state.credits / GOAL_CREDITS) * 100)}%`;
+      lvl1Badge.textContent = `LVL ${currentLevel} • COMPLETE`;
+      lvl1Progress.textContent = `${state.credits} / ${activeConfig.goalCredits} CR`;
+      lvl1Fill.style.width = `${Math.min(100, (state.credits / activeConfig.goalCredits) * 100)}%`;
     } else if (state.tutorialStep < 3) {
-      lvl1Badge.textContent = "LVL 1 • TUTORIAL";
+      lvl1Badge.textContent = `LVL ${currentLevel} • TUTORIAL`;
       lvl1Progress.textContent = `${state.tutorialStep} / 3`;
       lvl1Fill.style.width = `${(state.tutorialStep / 3) * 100}%`;
     } else {
-      lvl1Badge.textContent = "LVL 1 • OPEN";
-      lvl1Progress.textContent = `${state.credits} / ${GOAL_CREDITS} CR`;
-      lvl1Fill.style.width = `${Math.min(100, (state.credits / GOAL_CREDITS) * 100)}%`;
+      lvl1Badge.textContent = currentLevel === 2 ? "LVL 2 • CONTESTED" : "LVL 1 • OPEN";
+      lvl1Progress.textContent = `${state.credits} / ${activeConfig.goalCredits} CR`;
+      lvl1Fill.style.width = `${Math.min(100, (state.credits / activeConfig.goalCredits) * 100)}%`;
     }
   }
 
-  function endGame(title, subtitle) {
+  function endGame(title, subtitle, won = false) {
     mode = "ended";
     state.frozenTime = state.runElapsed;
     state.frozenScore = computeScore();
@@ -477,11 +530,16 @@
       <div class="stat-card"><span class="label">TIME</span><span class="value">${formatTime(state.frozenTime)}</span></div>
     `;
     startBtn.textContent = "Play Again";
+    if (nextLevelBtn) {
+      nextLevelBtn.classList.toggle("hidden", !(won && currentLevel === 1));
+    }
     syncObjectStates();
     updateLevel1Hud();
   }
 
-  function startGame() {
+  function startLevel(levelNum) {
+    currentLevel = LEVEL_CONFIGS[levelNum] ? levelNum : 1;
+    activeConfig = LEVEL_CONFIGS[currentLevel];
     mode = "playing";
     heldKeys.clear();
     state.cycle = 1;
@@ -489,18 +547,22 @@
     state.runElapsed = 0;
     state.frozenTime = null;
     state.frozenScore = null;
-    state.credits = 300;
-    state.goods = { grain: 8, ore: 5, silk: 3 };
-    state.intel = 2;
+    state.credits = activeConfig.startCredits;
+    state.goods = { ...activeConfig.startGoods };
+    state.intel = activeConfig.startIntel;
     state.selectedFaction = 0;
     state.tradesCompleted = 0;
     state.cycleTradedGoods = false;
     state.cycleSharedIntel = false;
-    state.tutorialStep = 0;
-    state.hazardsActive = false;
+    state.tutorialStep = activeConfig.tutorialEnabled ? 0 : 3;
+    state.hazardsActive = activeConfig.hazardsInitiallyActive;
     state.pendingTx = null;
     state.lastAction = null;
     state.factions = createFactions();
+    state.factions.forEach((f, i) => {
+      f.x = activeConfig.factionPos[i].x;
+      f.y = activeConfig.factionPos[i].y;
+    });
     interactiveObjects = cloneInteractiveObjects();
     state.convoys = [];
     state.popups = [];
@@ -510,10 +572,19 @@
 
     overlay.classList.add("hidden");
     overlayStats.classList.add("hidden");
+    if (nextLevelBtn) nextLevelBtn.classList.add("hidden");
     tradePanel.classList.remove("hidden");
 
-    log("Tutorial: Click the Ironclad envoy to begin diplomacy.", "info");
+    if (currentLevel === 1) {
+      log("Tutorial: Click the Ironclad envoy to begin diplomacy.", "info");
+    } else {
+      log("Level 2: Contested Straits! Adapt routes around active hazard zones.", "warn");
+    }
     syncUI();
+  }
+
+  function startGame() {
+    startLevel(currentLevel);
   }
 
   function advanceCycle() {
@@ -787,7 +858,10 @@
     heldKeys.clear();
   });
 
-  startBtn.addEventListener("click", startGame);
+  startBtn.addEventListener("click", () => startLevel(1));
+  if (nextLevelBtn) {
+    nextLevelBtn.addEventListener("click", () => startLevel(2));
+  }
   retryBtn.addEventListener("click", () => dispatchAction("retry", "pointer"));
   nextCycleBtn.addEventListener("click", () => dispatchAction("next_cycle", "pointer"));
   buyIntelBtn.addEventListener("click", () => dispatchAction("buy_intel", "pointer"));
@@ -1108,8 +1182,33 @@
     }
   }
 
+  function drawHazardZones() {
+    if (!activeConfig.hazardZones || activeConfig.hazardZones.length === 0) return;
+    activeConfig.hazardZones.forEach((hz, idx) => {
+      const x = hz.baseX + Math.sin(elapsed * hz.speed + idx * 1.7) * hz.ampX;
+      const y = hz.baseY + Math.cos(elapsed * hz.speed * 0.8 + idx) * hz.ampY;
+      ctx.save();
+      ctx.fillStyle = `${hz.color}22`;
+      ctx.strokeStyle = `${hz.color}aa`;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      ctx.arc(x, y, hz.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = hz.color;
+      ctx.font = "800 9px ui-monospace, Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(hz.label, x, y + 3);
+      ctx.restore();
+    });
+  }
+
   function render() {
     drawBackground();
+    drawHazardZones();
     drawLanes();
     drawConvoys();
 
